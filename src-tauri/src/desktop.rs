@@ -228,7 +228,9 @@ pub fn give_focus_back(own: HWND, before: HWND) {
         if before == own || GetForegroundWindow() != own {
             return;
         }
-        if !before.is_null() && IsWindowVisible(before) != 0 {
+        // A notification or the start menu must not get it back: nothing could take it from them again.
+        let popup = class_name(before) == "Windows.UI.Core.CoreWindow";
+        if !before.is_null() && !popup && IsWindowVisible(before) != 0 {
             SetForegroundWindow(before);
         } else if let Some(next) = world().windows.first() {
             SetForegroundWindow(next.id as isize as HWND);

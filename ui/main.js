@@ -294,8 +294,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function pause() {
   if (buddy.state === 'walk' && !buddy.goal?.run) return 12;
   if (!buddy.calm) return 0;
+  const asleep = buddy.state === 'sleep';
   const near = Math.hypot(buddy.cursor.x - buddy.x, buddy.cursor.y - buddy.y + 70 * buddy.k) < 170 * buddy.k;
-  if (near || buddy.emote || buddy.hungry || buddy.clock < buddy.fullAt || hands.looking || (buddy.timing && buddy.timing.left < 12) || effects.busy || buddy.lively || buddy.sky.umbrella || speech.typing || talk.open || sidekick.asking) return 24;
+  if (near || buddy.emote || buddy.hungry || buddy.clock < buddy.fullAt || hands.looking || (buddy.timing && buddy.timing.left < 12) || (effects.busy && !asleep) || buddy.lively || buddy.sky.umbrella || speech.typing || talk.open || sidekick.asking) return 24;
+  // Nobody is watching him sleep.
+  if (asleep) return buddy.world.idle_ms > 60_000 ? 230 : 100;
   return buddy.calm === 2 ? 160 : 80;
 }
 
