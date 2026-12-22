@@ -1,0 +1,324 @@
+#![windows_subsystem = "windows"]
+
+mod desktop;
+mod hands;
+mod hooks;
+mod mind;
+mod parse;
+mod work;
+
+use serde::{Deserialize, Serialize};
+use std::{path::PathBuf, sync::Mutex, time::Duration};
+use tauri::{
+    menu::{CheckMenuItemBuilder, ContextMenu, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder},
+    tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, Wry,
+};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use windows_sys::Win32::Foundation::HWND;
+
+const HOTKEYS: [(&str, &str); 5] =
+    [("ctrl+alt+t", "talk"), ("ctrl+alt+b", "call"), ("ctrl+alt+h", "home"), ("ctrl+alt+g", "look"), ("ctrl+alt+p", "pocket:add")];
+
+/// What the right-click and tray menus should currently show.
+#[derive(Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct MenuState {
+    asleep: bool,
+    home: bool,
+    stay: bool,
+    drive: bool,
+    quiet: bool,
+    talking: bool,
+    signed_out: bool,
+    watching: bool,
+    /// Remembers recent copies while he runs.
+    copies: bool,
+    /// When focus time ends, or empty.
+    focus: String,
+    /// What the lists in his menu say, with the id each line sends back.
+    reminders: Vec<(String, String)>,
+    pockets: Vec<(String, String)>,
+    postcards: Vec<(String, String)>,
+    brain: String,
+    outfit: String,
+    size: String,
+}
+
+#[derive(Default)]
+struct Shared {
+    menu: Mutex<MenuState>,
+    ghost: Mutex<Option<bool>>,
+    /// The window you were using before he took the keyboard.
+    before_focus: Mutex<isize>,
+}
+
+#[derive(Serialize)]
+struct Frame {
+    cx: i32,
+    cy: i32,
+    down: bool,
+    ride: Option<desktop::Rect>,
+}
+
+fn hwnd(w: &WebviewWindow) -> HWND {
+    w.hwnd().map(|h| h.0 as HWND).unwrap_or(std::ptr::null_mut())
+}
+
+/// Always through the framework: it keeps its own idea of whether he is visible, and
+/// would hide him again on the next style change if we showed the window directly.
+fn set_shown(window: &WebviewWindow, shown: bool) {
+    let w = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if shown {
+            let front = desktop::front();
+            let _ = w.show();
+            desktop::raise(hwnd(&w));
+            desktop::give_focus_back(hwnd(&w), front);
+        } else {
+            let _ = w.hide();
+        }
+    });
+}
+
+/// Called once per drawn frame: moves him, and reports the cursor and whatever he is standing on.
+#[tauri::command]
+fn frame(window: WebviewWindow, shared: State<Shared>, x: i32, y: i32, solid: bool, ride: Option<i64>) -> Frame {
+    desktop::move_to(hwnd(&window), x, y);
+    let mut ghost = shared.ghost.lock().unwrap();
+    if *ghost != Some(!solid) {
+        // Clicks pass straight through everywhere except on him.
+        if window.set_ignore_cursor_events(!solid).is_ok() {
+            *ghost = Some(!solid);
+        }
+    }
+    let (cx, cy) = desktop::cursor();
+    Frame { cx, cy, down: desktop::primary_down(), ride: ride.and_then(desktop::window_rect) }
+}
+
+#[tauri::command]
+fn world() -> desktop::World {
+    desktop::world()
+}
+
+#[tauri::command]
+fn ready(window: WebviewWindow) {
+    set_shown(&window, true);
+}
+
+#[tauri::command]
+fn resize(window: WebviewWindow, x: i32, y: i32, w: i32, h: i32) {
+    desktop::place(hwnd(&window), x, y, w, h);
+}
+
+/// He only takes keyboard focus while being driven or talked to.
+#[tauri::command]
+fn take_focus(window: WebviewWindow, shared: State<Shared>, on: bool) {
+    let mut before = shared.before_focus.lock().unwrap();
+    if on {
+        let front = desktop::front();
+        if front != hwnd(&window) {
+            *before = front as isize;
+        }
+        let _ = window.set_focusable(true);
+        let _ = window.set_focus();
+        desktop::raise(hwnd(&window));
+    } else {
+        desktop::give_focus_back(hwnd(&window), *before as HWND);
+        let _ = window.set_focusable(false);
+    }
+}
+
+#[tauri::command]
+fn sync_menu(app: AppHandle, shared: State<Shared>, state: MenuState) {
+    *shared.menu.lock().unwrap() = state.clone();
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("tray"), build_menu(&app, &state)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+#[tauri::command]
+fn popup(app: AppHandle, window: WebviewWindow, shared: State<Shared>) {
+    let state = shared.menu.lock().unwrap().clone();
+    if let Ok(menu) = build_menu(&app, &state) {
+        // The menu needs focus while it is open. Hand it back once it closes.
+        let front = desktop::front();
+        let _ = menu.popup(window.as_ref().window());
+        desktop::give_focus_back(hwnd(&window), front);
+    }
+}
+
+fn settings_path() -> Option<PathBuf> {
+    mind::folder().map(|f| f.join("settings.json"))
+}
+
+#[tauri::command]
+fn load_settings() -> serde_json::Value {
+    settings_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+
+#[tauri::command]
+fn save_settings(settings: serde_json::Value) -> Result<(), String> {
+    let path = settings_path().ok_or("no home folder")?;
+    hands::write_whole(&path, settings.to_string().as_bytes())
+}
+
+fn build_menu(app: &AppHandle, s: &MenuState) -> tauri::Result<Menu<Wry>> {
+    let pick = |id: &str, label: &str, on: bool| CheckMenuItemBuilder::with_id(id, label).checked(on).build(app);
+    let outfit = SubmenuBuilder::new(app, "Outfit")
+        .item(&pick("outfit:moon", "Moon cloak", s.outfit != "hoodie")?)
+        .item(&pick("outfit:hoodie", "Lavender hoodie", s.outfit == "hoodie")?)
+        .build()?;
+    let size = SubmenuBuilder::new(app, "Size")
+        .item(&pick("size:small", "Small", s.size == "small")?)
+        .item(&pick("size:medium", "Medium", s.size != "small" && s.size != "large")?)
+        .item(&pick("size:large", "Large", s.size == "large")?)
+        .build()?;
+    let brain = SubmenuBuilder::new(app, "Brain")
+        .item(&pick("brain:haiku", "Quick (uses the least)", s.brain == "haiku")?)
+        .item(&pick("brain:sonnet", "Smart", s.brain != "haiku" && s.brain != "opus")?)
+        .item(&pick("brain:opus", "Deep (uses the most)", s.brain == "opus")?)
+        .build()?;
+    let list = |title: &str, items: &[(String, String)], none: &str| {
+        let mut sub = SubmenuBuilder::new(app, title);
+        for (id, label) in items {
+            // A single & would underline the next letter instead of showing up.
+            sub = sub.text(id, label.replace('&', "&&"));
+        }
+        if items.is_empty() {
+            sub = sub.item(&MenuItemBuilder::new(none).enabled(false).build(app)?);
+        }
+        Ok::<_, tauri::Error>(sub)
+    };
+    let focus = if s.focus.is_empty() {
+        SubmenuBuilder::new(app, "Focus time").text("focus:25", "25 minutes").text("focus:50", "50 minutes").text("focus:90", "90 minutes").build()?
+    } else {
+        SubmenuBuilder::new(app, format!("Focus time (until {})", s.focus)).text("focus:0", "Stop focusing").build()?
+    };
+    let reminders = list("Reminders (click to cancel)", &s.reminders, "None. Tell him: remind me in 20 min to...")?.build()?;
+    let mut pockets = list("Pockets (click to copy)", &s.pockets, "Empty")?
+        .separator()
+        .text("pocket:add", "Keep my last copy\tCtrl+Alt+P")
+        .item(&pick("pocket:watch", "Hold my recent copies too", s.copies)?);
+    if !s.pockets.is_empty() {
+        pockets = pockets.text("pocket:empty", "Empty his pockets");
+    }
+    let pockets = pockets.build()?;
+    let postcards = list("Postcards", &s.postcards, "None. Tell him: go find the best...")?.build()?;
+    let mut menu = MenuBuilder::new(app);
+    if s.signed_out {
+        menu = menu.text("signin", "Sign in to wake up his brain");
+    }
+    menu.text("talk", if s.talking { "Stop talking\tCtrl+Alt+T" } else { "Talk to him\tCtrl+Alt+T" })
+        .text("look", "Show him something\tCtrl+Alt+G")
+        .separator()
+        .text("call", "Come here\tCtrl+Alt+B")
+        .text("home", if s.home { "Come out of the tent\tCtrl+Alt+H" } else { "Go home\tCtrl+Alt+H" })
+        .text("sleep", if s.asleep { "Wake up" } else { "Take a nap" })
+        .separator()
+        .item(&focus)
+        .item(&reminders)
+        .item(&pockets)
+        .item(&postcards)
+        .separator()
+        .item(&pick("drive", "Drive him (arrow keys, Esc to stop)", s.drive)?)
+        .item(&pick("stay", "Stay put", s.stay)?)
+        .item(&pick("quiet", "Quiet mode", s.quiet)?)
+        .item(&pick("watch", "Watch my Claude Code", s.watching)?)
+        .separator()
+        .item(&outfit)
+        .item(&size)
+        .item(&brain)
+        .text("memory", "Open his memory")
+        .separator()
+        .text("quit", "Say goodnight (quit)")
+        .build()
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "hook") {
+        return work::hook(args.get(1).is_some_and(|a| a == "ask"));
+    }
+
+    tauri::Builder::default()
+        // Starting him twice just calls the first one over.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            let _ = app.emit("menu", "call");
+        }))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(Shared::default())
+        .manage(mind::Mind::default())
+        .manage(work::Desk::default())
+        .manage(hands::Glass::default())
+        .manage(hands::Trip::default())
+        .invoke_handler(tauri::generate_handler![
+            frame, world, ready, resize, take_focus, sync_menu, popup, load_settings, save_settings,
+            mind::mind_send, mind::mind_stop, mind::mind_status, mind::mind_sign_in, mind::mind_keep,
+            mind::mind_open_memory, work::work_watching, work::work_watch, work::work_answer,
+            hands::store_load, hands::store_save, hands::taste, hands::bite, hands::snap, hands::crop, hands::snap_forget,
+            hands::copies, hands::copied, hands::copy_back, hands::distraction, hands::ring, hands::project_state,
+            hands::trip_start, hands::trip_stop, hands::postcard_keep, hands::postcard_list, hands::postcard_open
+        ])
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "quit" => app.exit(0),
+            id => {
+                let _ = app.emit("menu", id);
+            }
+        })
+        .setup(|app| {
+            let handle = app.handle().clone();
+            for (keys, action) in HOTKEYS {
+                // Another program may already own a hotkey. The menu still works, so carry on.
+                let _ = app.global_shortcut().on_shortcut(keys, move |app, _, e| {
+                    if e.state == ShortcutState::Pressed {
+                        let _ = app.emit("menu", action);
+                    }
+                });
+            }
+
+            let mut tray = TrayIconBuilder::with_id("tray")
+                .tooltip("LwkBuddy")
+                .menu(&build_menu(&handle, &MenuState::default())?)
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, e| {
+                    if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = e {
+                        let _ = tray.app_handle().emit("menu", "call");
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
+
+            work::listen(handle.clone(), app.state::<work::Desk>().inner().clone());
+            std::thread::spawn(work::keep_linked);
+            mind::rest_when_quiet(app.state::<mind::Mind>().inner().clone());
+
+            // Step aside for fullscreen games and videos, come back afterwards.
+            let window = app.get_webview_window("buddy").expect("buddy window");
+            std::thread::spawn(move || {
+                let mut hidden = false;
+                loop {
+                    std::thread::sleep(Duration::from_millis(700));
+                    let full = desktop::fullscreen_over(hwnd(&window));
+                    if full != hidden {
+                        hidden = full;
+                        set_shown(&window, !full);
+                    }
+                }
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("LwkBuddy could not start")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<mind::Mind>().shut_down();
+                app.state::<hands::Trip>().cancel();
+            }
+        });
+}
