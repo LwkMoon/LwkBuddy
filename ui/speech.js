@@ -1,6 +1,8 @@
 // The bubble. Types things out at reading speed, including replies that are still arriving.
 export class Speech {
-  constructor(bubble) {
+  /** `onLetter` hears every letter as it appears. */
+  constructor(bubble, onLetter = () => {}) {
+    this.onLetter = onLetter;
     this.bubble = bubble;
     this.words = bubble.querySelector('#words');
     [this.shown, this.rest] = this.words.children;
@@ -43,6 +45,7 @@ export class Speech {
       const near = this.words.scrollHeight - this.words.scrollTop - this.words.clientHeight < 30;
       this.n = Math.min(this.text.length, this.n + Math.max(40, left * 2.2) * dt);
       const cut = Math.floor(this.n);
+      if (cut > this.shown.textContent.length) this.onLetter(this.text[cut - 1]);
       this.shown.textContent = this.text.slice(0, cut);
       this.rest.textContent = this.keep ? '' : this.text.slice(cut);
       if (near) this.words.scrollTop = this.words.scrollHeight;

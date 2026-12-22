@@ -1,6 +1,6 @@
 // Turns what he found on a research trip into a postcard you can open in a browser.
 
-const safe = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+export const safe = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /** Splits his answer into the line he says out loud and the full story. */
 export function unpack(raw) {

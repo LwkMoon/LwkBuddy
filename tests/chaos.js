@@ -17,6 +17,9 @@ export const chaos = (seed) => test(`20 chaotic minutes stay on screen and never
     if (r() < (b.trip ? 0.0006 : 0.001)) { b.trip = !b.trip; if (b.trip) b.depart(); else b.arrive(); }
     if (r() < 0.0002 && !b.alert) b.ring({ prop: 'note' });
     if (r() < 0.0002) b.eat(2);
+    if (r() < 0.0004) b.hide(); else if (r() < 0.0002) b.breathe(); else if (r() < 0.0004) b.dance(5);
+    if (r() < 0.0005) b.music = !b.music;
+    if (r() < 0.0005) b.sky = { umbrella: r() < 0.5, scarf: r() < 0.5, shades: r() < 0.5 };
     if (b.alert && r() < 0.01) b.alert = false;
     if (r() < (b.guard ? 0.004 : 0.0002)) b.guard = !b.guard;
     if (r() < 0.0002) b.openChat(); else if (r() < 0.004) b.chatting = false;

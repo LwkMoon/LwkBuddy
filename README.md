@@ -10,7 +10,7 @@ windows, peeks from behind them, naps when you leave, and pretends not to care.
 | Click | Pokes him |
 | Rub the cursor over him | Pets him |
 | Drag, then let go | Carries or throws him |
-| Right click him, or the tray icon | Menu: outfits, size, naps, driving, quiet mode, quit |
+| Right click him, or the tray icon | Menu: games, outfits, naps, driving, habits, quit |
 | Ctrl+Alt+T, or double click him | Opens the chat box. Enter sends, Up recalls, Esc closes. Poke him to interrupt |
 | Ctrl+Alt+B | Calls him over |
 | Ctrl+Alt+H | Sends him home to his tent, or brings him out |
@@ -58,6 +58,22 @@ his hooks. The events stay on this PC, behind a random key that changes every ti
 
 Plain requests like the ones above are understood on this PC and use none of your plan.
 
+## His little life
+
+- **Dreams and a diary:** when you are away and he naps, he writes a diary page, dreams, and thinks of new things
+  to say. At most once every 15 hours, and only if something happened. It counts as three messages. Open his
+  scrapbook from the menu, or say `scrapbook`, to read it all. Once he knows 25 things about you he also tidies
+  `memory.md` while he sleeps, and keeps the old version as `memory-before-tidying.md`.
+- **A plant** grows with your focus time, four hours from seed to flower. Finished flowers go in his garden.
+- **Outfits** are earned by things you do together. The menu shows how far along each one is.
+- **Weather:** off until you say `my city is oslo`. He then dresses for it, and warns you about rain in the morning
+  note. `weather` asks, `forget my city` switches it off.
+- **Music:** he puts on headphones and dances when something is playing.
+- **Games:** `hide and seek`, `rock`, `flip a coin`, `roll a d20`, `dance`, and `breathe` for one calm minute.
+- **Small worries:** a nudge after 100 minutes without a break, a warning at 15% battery, and one when the
+  Windows drive has less than 3 GB left. `battery` asks.
+- **Habits** in the menu: start with Windows, mumble out loud, and dancing. The first two are off until you pick them.
+
 ## Privacy
 
 He hides during fullscreen games and videos. He reads window positions, the cursor, and how long the PC
@@ -65,6 +81,9 @@ has been idle. He never records your typing. These read more, and only when you 
 
 - The magnifying glass takes one picture and sends only the part you pick.
 - Focus time checks the front window's title against your distractions list, on this PC, without keeping it.
+- Dreams send the latest chats and what he remembers to your own Claude, the same as chatting does.
+- The weather comes from open-meteo.com, which gets the city you typed, then its position rounded to about 10 km.
+- Dancing reads one number, how loud the PC is right now. The sound itself is never read. Switch it off in Habits.
 - The day job receives project folders, permission requests and the last message of each Claude Code reply.
 
 ## Build and test
@@ -74,5 +93,5 @@ cd src-tauri && cargo build --release
 node --test tests/*.test.js
 ```
 
-`tests/playground.html` is a fake desktop for trying him in a normal browser. Serve the project
+`tests/looks.html` shows every outfit and prop. `tests/playground.html` is a fake desktop for trying him in a normal browser. Serve the project
 folder with `python -m http.server` and open it from there.

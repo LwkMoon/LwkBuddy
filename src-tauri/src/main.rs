@@ -5,6 +5,7 @@ mod hands;
 mod hooks;
 mod mind;
 mod parse;
+mod soul;
 mod work;
 
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,14 @@ struct MenuState {
     reminders: Vec<(String, String)>,
     pockets: Vec<(String, String)>,
     postcards: Vec<(String, String)>,
+    /// Outfits: id, label, and whether he has earned it yet.
+    outfits: Vec<(String, String, bool)>,
+    /// How his plant is doing, and what it is like outside.
+    plant: String,
+    sky: String,
+    music: bool,
+    mumble: bool,
+    wakes: bool,
     brain: String,
     outfit: String,
     size: String,
@@ -90,6 +99,10 @@ fn frame(window: WebviewWindow, shared: State<Shared>, x: i32, y: i32, solid: bo
         // Clicks pass straight through everywhere except on him.
         if window.set_ignore_cursor_events(!solid).is_ok() {
             *ghost = Some(!solid);
+            if solid {
+                // Other programs keep invisible strips on top that would swallow the click.
+                desktop::raise(hwnd(&window));
+            }
         }
     }
     let (cx, cy) = desktop::cursor();
@@ -168,9 +181,34 @@ fn save_settings(settings: serde_json::Value) -> Result<(), String> {
 
 fn build_menu(app: &AppHandle, s: &MenuState) -> tauri::Result<Menu<Wry>> {
     let pick = |id: &str, label: &str, on: bool| CheckMenuItemBuilder::with_id(id, label).checked(on).build(app);
-    let outfit = SubmenuBuilder::new(app, "Outfit")
-        .item(&pick("outfit:moon", "Moon cloak", s.outfit != "hoodie")?)
-        .item(&pick("outfit:hoodie", "Lavender hoodie", s.outfit == "hoodie")?)
+    let mut outfit = SubmenuBuilder::new(app, "Outfit");
+    for (id, label, earned) in &s.outfits {
+        outfit = if *earned {
+            outfit.item(&pick(&format!("outfit:{id}"), label, s.outfit == *id)?)
+        } else {
+            outfit.item(&MenuItemBuilder::new(label).enabled(false).build(app)?)
+        };
+    }
+    let outfit = outfit.build()?;
+    let play = SubmenuBuilder::new(app, "Play")
+        .text("play:hide", "Hide and seek")
+        .text("play:rps", "Rock paper scissors")
+        .text("play:dance", "Dance")
+        .text("play:breathe", "Breathe with him (1 minute)")
+        .build()?;
+    let mut life = SubmenuBuilder::new(app, "His little life").text("scrapbook", "Open his scrapbook").separator();
+    for info in [&s.plant, &s.sky].into_iter().filter(|t| !t.is_empty()) {
+        life = life.item(&MenuItemBuilder::new(info).enabled(false).build(app)?);
+    }
+    let life = life.build()?;
+    let habits = SubmenuBuilder::new(app, "Habits")
+        .item(&pick("stay", "Stay put", s.stay)?)
+        .item(&pick("quiet", "Quiet mode", s.quiet)?)
+        .item(&pick("dance", "Dance when music plays", s.music)?)
+        .item(&pick("mumble", "Mumble out loud when he talks", s.mumble)?)
+        .separator()
+        .item(&pick("watch", "Watch my Claude Code", s.watching)?)
+        .item(&pick("wakes", "Start with Windows", s.wakes)?)
         .build()?;
     let size = SubmenuBuilder::new(app, "Size")
         .item(&pick("size:small", "Small", s.size == "small")?)
@@ -225,10 +263,10 @@ fn build_menu(app: &AppHandle, s: &MenuState) -> tauri::Result<Menu<Wry>> {
         .item(&postcards)
         .separator()
         .item(&pick("drive", "Drive him (arrow keys, Esc to stop)", s.drive)?)
-        .item(&pick("stay", "Stay put", s.stay)?)
-        .item(&pick("quiet", "Quiet mode", s.quiet)?)
-        .item(&pick("watch", "Watch my Claude Code", s.watching)?)
+        .item(&play)
+        .item(&life)
         .separator()
+        .item(&habits)
         .item(&outfit)
         .item(&size)
         .item(&brain)
@@ -255,16 +293,27 @@ fn main() {
         .manage(work::Desk::default())
         .manage(hands::Glass::default())
         .manage(hands::Trip::default())
+        .manage(soul::Asleep::default())
         .invoke_handler(tauri::generate_handler![
             frame, world, ready, resize, take_focus, sync_menu, popup, load_settings, save_settings,
             mind::mind_send, mind::mind_stop, mind::mind_status, mind::mind_sign_in, mind::mind_keep,
-            mind::mind_open_memory, work::work_watching, work::work_watch, work::work_answer,
+            mind::mind_open_memory, mind::mind_past, work::work_watching, work::work_watch, work::work_answer,
             hands::store_load, hands::store_save, hands::taste, hands::bite, hands::snap, hands::crop, hands::snap_forget,
             hands::copies, hands::copied, hands::copy_back, hands::distraction, hands::ring, hands::project_state,
-            hands::trip_start, hands::trip_stop, hands::postcard_keep, hands::postcard_list, hands::postcard_open
+            hands::trip_start, hands::trip_stop, hands::postcard_keep, hands::postcard_list, hands::postcard_open,
+            soul::dream, soul::memory_tidy, soul::scrapbook_open, soul::hear, soul::health,
+            soul::wakes_with_windows, soul::wake_with_windows
         ])
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "quit" => app.exit(0),
+            "quit" => {
+                // A moment to say goodnight, but he never holds you up.
+                let _ = app.emit("menu", "quit");
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(1700));
+                    app.exit(0);
+                });
+            }
             id => {
                 let _ = app.emit("menu", id);
             }
@@ -296,6 +345,7 @@ fn main() {
 
             work::listen(handle.clone(), app.state::<work::Desk>().inner().clone());
             std::thread::spawn(work::keep_linked);
+            std::thread::spawn(soul::keep_listening);
             mind::rest_when_quiet(app.state::<mind::Mind>().inner().clone());
 
             // Step aside for fullscreen games and videos, come back afterwards.

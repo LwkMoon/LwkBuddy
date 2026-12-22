@@ -1,0 +1,198 @@
+// His life so far: what you two did together, his plant, the outfits he earned, his diary and
+// the fresh things he thought of to say. No drawing and no Windows calls in here.
+
+const HOUR = 3_600_000, MIN = 60_000;
+export const day = (at) => new Date(at).toLocaleDateString('en-CA');
+const whole = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
+
+/** Outfits and what it takes to earn them. The first two are his from the start. */
+export const WARDROBE = [
+  { id: 'moon', name: 'Moon cloak' },
+  { id: 'hoodie', name: 'Lavender hoodie' },
+  { id: 'cat', name: 'Cat hoodie', need: (s) => [s.pets, 40], how: 'pet him 40 times' },
+  { id: 'ghost', name: 'Ghost sheet', need: (s) => [s.throws, 25], how: 'throw him 25 times' },
+  { id: 'frog', name: 'Frog hoodie', need: (s) => [s.trips, 3], how: 'send him on 3 trips' },
+  { id: 'bee', name: 'Busy bee', need: (s) => [s.works, 15], how: 'finish 15 Claude Code jobs' },
+  { id: 'stars', name: 'Starry cloak', need: (s) => [Math.floor(s.focus / 60), 5], how: 'focus for 5 hours' },
+  { id: 'royal', name: 'Royal cloak', need: (s) => [s.best, 7], how: 'see him 7 days in a row' },
+  { id: 'snow', name: 'Snow cloak', need: (s) => [s.winter ? 1 : 0, 1], how: 'be here in winter' },
+];
+
+export const FLOWERS = {
+  daisy: ['#fffdf4', '#ffc53d'], poppy: ['#ff7a6b', '#3b2333'], bluebell: ['#8ab4ff', '#fff3c4'],
+  moonflower: ['#c9f7dc', '#86f5b0'], tulip: ['#ff9ec4', '#ffe08a'], marigold: ['#ffb347', '#a8541b'],
+};
+const GROWN = 240;                                  // focus minutes from seed to flower
+const STAGES = [[240, 'in full bloom'], [150, 'has a bud'], [75, 'getting leafy'], [20, 'a tiny sprout'], [0, 'a seed']];
+
+export class Life {
+  constructor(saved, random = Math.random) {
+    const s = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+    this.random = random;
+    this.born = typeof s.born === 'string' ? s.born : null;
+    this.stats = { pokes: 0, pets: 0, throws: 0, trips: 0, works: 0, focus: 0, chats: 0, meals: 0, days: 0, streak: 0, best: 0, winter: false };
+    for (const k in this.stats) if (typeof s.stats?.[k] === typeof this.stats[k]) this.stats[k] = s.stats[k];
+    this.last = typeof s.last === 'string' ? s.last : '';
+    this.owned = Array.isArray(s.owned) ? s.owned.filter((o) => WARDROBE.some((w) => w.id === o)) : [];
+    this.plant = FLOWERS[s.plant?.kind] ? { kind: s.plant.kind, minutes: whole(s.plant.minutes), at: whole(s.plant.at) } : null;
+    this.garden = Array.isArray(s.garden) ? s.garden.filter((g) => FLOWERS[g?.kind]) : [];
+    this.games = { win: 0, lose: 0, draw: 0, found: 0, hid: 0, best: 0, ...(s.games ?? {}) };
+    this.lines = Array.isArray(s.lines) ? s.lines.filter((l) => typeof l === 'string').slice(0, 30) : [];
+    this.dream = typeof s.dream?.text === 'string' ? s.dream : null; // { text, at, pictures, told }
+    this.dreamt = whole(s.dreamt);                   // when he last dreamt
+    this.tried = 0;
+    this.fresh = whole(s.fresh);                     // things that happened since
+  }
+
+  save() {
+    const { born, stats, last, owned, plant, garden, games, lines, dream, dreamt, fresh } = this;
+    return { born, stats, last, owned, plant, garden, games, lines, dream, dreamt, fresh };
+  }
+
+  /** You are here today. Returns true the first time each day. */
+  seen(now = Date.now()) {
+    const today = day(now);
+    if (today === this.last) return false;
+    this.born ??= today;
+    this.stats.streak = this.last === day(now - 24 * HOUR) ? this.stats.streak + 1 : 1;
+    this.stats.best = Math.max(this.stats.best, this.stats.streak);
+    this.stats.days += 1;
+    this.last = today;
+    if ([11, 0, 1].includes(new Date(now).getMonth())) this.stats.winter = true;
+    return true;
+  }
+
+  count(what, n = 1) {
+    this.stats[what] += n;
+    if (['chats', 'trips', 'works', 'meals'].includes(what)) this.fresh += n;
+  }
+
+  // ---- Outfits --------------------------------------------------------------
+
+  has(id) { return WARDROBE.some((w) => w.id === id && !w.need) || this.owned.includes(id); }
+
+  /** Anything earned since last time. */
+  earned() {
+    const out = WARDROBE.filter((w) => w.need && !this.owned.includes(w.id) && w.need(this.stats)[0] >= w.need(this.stats)[1]);
+    this.owned.push(...out.map((w) => w.id));
+    return out;
+  }
+
+  /** Lines for the menu: [id, label, can wear]. */
+  wardrobe() {
+    return WARDROBE.map((w) => {
+      if (this.has(w.id)) return [w.id, w.name, true];
+      const [have, goal] = w.need(this.stats);
+      return [w.id, `??? (${w.how}${goal > 1 ? `, ${Math.min(have, goal)}/${goal}` : ''})`, false];
+    });
+  }
+
+  // ---- The plant ------------------------------------------------------------
+
+  /** Focus time waters it. Returns 'bloom', 'grew' or null. */
+  water(minutes, now = Date.now()) {
+    if (minutes < 1) return null;
+    if (!this.plant || this.plant.minutes >= GROWN) {
+      const kinds = Object.keys(FLOWERS).filter((k) => k !== this.plant?.kind);
+      const fresh = kinds.filter((k) => !this.garden.some((g) => g.kind === k)), from = fresh.length ? fresh : kinds;
+      this.plant = { kind: from[Math.floor(this.random() * from.length)], minutes: 0, at: now };
+    }
+    const before = this.stage;
+    this.plant.minutes += minutes; this.plant.at = now;
+    this.stats.focus += minutes; this.fresh += 1;
+    if (this.plant.minutes >= GROWN) { this.garden.push({ kind: this.plant.kind, day: day(now) }); return 'bloom'; }
+    return this.stage !== before ? 'grew' : null;
+  }
+
+  get stage() { return this.plant ? STAGES.find(([m]) => this.plant.minutes >= m)[1] : ''; }
+
+  /** 0 to 1, for drawing. */
+  get growth() { return this.plant ? Math.min(1, this.plant.minutes / GROWN) : 0; }
+
+  /** It droops when it hasn't had any focus time for a while. It never dies. */
+  thirsty(now = Date.now()) { return !!this.plant && now - this.plant.at > 5 * 24 * HOUR; }
+
+  get plantLine() {
+    if (!this.plant) return 'No plant yet. Focus time grows one';
+    const p = this.plant;
+    return p.minutes >= GROWN ? `His ${p.kind} is in full bloom` : `Plant: ${p.minutes < 150 ? 'mystery flower' : p.kind}, ${this.stage} (${Math.round(this.growth * 100)}%)`;
+  }
+
+  // ---- Dreams ---------------------------------------------------------------
+
+  /** Once in a while, when there is something to dream about. */
+  sleepy(now = Date.now()) { return this.fresh >= 3 && now - this.dreamt > 15 * HOUR && now - this.tried > 2 * HOUR; }
+
+  /** Keeps what came out of a dream. Returns the diary page, or null if there was nothing usable. */
+  dreamed(d, now = Date.now()) {
+    if (!d) return null;
+    this.dreamt = now; this.fresh = 0;
+    if (d.dream) this.dream = { text: d.dream, pictures: d.pictures, at: now, told: false };
+    this.lines = [...d.lines, ...this.lines].slice(0, 30);
+    return d.diary ? { day: day(now - 5 * HOUR), entry: d.diary, dream: d.dream } : null;
+  }
+
+  /** Something new to say, used once. Null when he should fall back on the old ones. */
+  idea() { return this.lines.length && this.random() < 0.6 ? this.lines.splice(Math.floor(this.random() * this.lines.length), 1)[0] : null; }
+
+  // ---- For his own awareness while chatting ---------------------------------
+
+  summary(now = Date.now()) {
+    const s = this.stats, out = [];
+    if (s.days > 1) out.push(`you have known them for ${s.days} days`);
+    const extra = this.owned.map((id) => (id === 'stars' ? 'starry' : id));
+    if (extra.length) out.push(`outfits you earned: ${extra.join(', ')}`);
+    if (this.plant) out.push(`your plant, fed by their focus time, is ${this.thirsty(now) ? 'droopy and thirsty' : this.stage}`);
+    if (this.garden.length) out.push(`flowers in your garden: ${this.garden.length}`);
+    if (this.dream && now - this.dream.at < 20 * HOUR) out.push(`last time you slept you dreamt: ${this.dream.text}`);
+    const g = this.games;
+    if (g.win + g.lose) out.push(`rock paper scissors score, you ${g.win}, them ${g.lose}`);
+    return out.length ? ` ${out.join('. ')}.` : '';
+  }
+}
+
+export const PICTURES = ['moon', 'star', 'fish', 'cake', 'cursor', 'heart', 'cloud', 'window', 'tent', 'flower', 'bug', 'rocket'];
+
+/** Reads what his sleeping brain wrote. Trusts none of it: wrong shapes are dropped. */
+export function readDream(raw) {
+  const a = raw.indexOf('{'), b = raw.lastIndexOf('}');
+  let d;
+  try { d = JSON.parse(raw.slice(a, b + 1)); } catch { return null; }
+  const clean = (t, max) => (typeof t === 'string' ? t.replace(/\s*\u2014\s*/g, ', ').replace(/\[[^\]]*\]/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, max) : '');
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const lines = [...new Set(list(d.lines).map((l) => clean(l, 200)).filter((l) => l.length > 3 && l.length <= 110 && !l.includes('\n')))].slice(0, 14);
+  const out = {
+    diary: clean(d.diary, 1200), dream: clean(d.dream, 170), lines,
+    pictures: list(d.pictures).filter((p) => PICTURES.includes(p)).slice(0, 3),
+    memory: list(d.memory).map((m) => clean(m, 240).replace(/\n/g, ' ').replace(/^-\s*/, '')).filter(Boolean),
+  };
+  return out.diary || out.dream || lines.length ? out : null;
+}
+
+/** Days worth noticing. */
+export function special(now, born) {
+  const d = new Date(now), md = `${d.getMonth() + 1}/${d.getDate()}`;
+  if (md === '1/1') return 'newYear';
+  if (md === '12/31') return 'lastDay';
+  if (md === '10/31') return 'spooky';
+  if (born && born.slice(5) === day(now).slice(5) && born !== day(now)) return 'birthday';
+  const days = born ? Math.round((new Date(`${day(now)}T12:00`) - new Date(`${born}T12:00`)) / (24 * HOUR)) : 0;
+  return days === 7 ? 'week' : days === 30 ? 'month' : days === 100 ? 'hundred' : null;
+}
+
+/** Notices when you have been going for too long without a pause. */
+export class Stamina {
+  constructor() { this.from = null; this.told = 0; }
+
+  /** Returns the minutes you have been at it when it is time to say something. */
+  tick(now, idle) {
+    if (this.seen && now - this.seen > 5 * MIN) this.from = null; // the PC slept
+    this.seen = now;
+    if (idle > 5 * MIN) { this.from = null; this.told = 0; return 0; }
+    this.from ??= now;
+    const m = (now - this.from) / MIN;
+    if (m < 100 || (this.told && now - this.told < 60 * MIN)) return 0;
+    this.told = now;
+    return Math.round(m);
+  }
+}

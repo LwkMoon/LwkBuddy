@@ -1,6 +1,8 @@
 // Little particles: hearts, dust, stars, zzz. Same units as the character.
 import { heartPath, starPath } from './draw.js';
 
+const PAPER = ['#86f5b0', '#ff9ec4', '#ffe08a', '#8ab4ff', '#cdb4f6'];
+
 export class Effects {
   constructor() { this.list = []; }
 
@@ -16,6 +18,10 @@ export class Effects {
     if (name === 'spark') for (let i = 0; i < 4; i++) push({ kind: 'star', x: 52, y: -14, vx: r(-60, 90), vy: r(-110, -30), g: 380, size: r(2.4, 4), life: r(0.25, 0.45), rot: r(0, 2) });
     if (name === 'crumbs') for (let i = 0; i < 4; i++) push({ kind: 'crumb', x: r(-10, 10), y: -64, vx: r(-55, 55), vy: r(-70, -10), g: 420, size: r(1.6, 3.2), life: r(0.35, 0.6) });
     if (name === 'bell') for (let i = 0; i < 6; i++) push({ kind: 'star', x: (i % 2 ? 1 : -1) * 48, y: r(-125, -80), vx: (i % 2 ? 1 : -1) * r(40, 110), vy: r(-70, 10), size: r(4, 7), life: r(0.5, 0.9), rot: r(0, 2) });
+    if (name === 'note') push({ kind: 'note', x: (Math.random() < 0.5 ? -1 : 1) * r(44, 62), y: r(-120, -90), vx: r(-6, 6), vy: r(-34, -20), size: r(15, 21), life: r(1, 1.5), rot: r(-0.25, 0.25), tone: Math.floor(r(0, 3)) });
+    if (name === 'rain') for (let i = 0; i < 5; i++) push({ kind: 'drop', x: r(-88, 88), y: r(-205, -170), vx: -14, vy: r(330, 420), size: r(7, 11), life: r(0.42, 0.5), age: -r(0, 0.28) });
+    if (name === 'flakes') for (let i = 0; i < 2; i++) push({ kind: 'flake', x: r(-95, 95), y: r(-215, -185), vx: r(-9, 9), vy: r(34, 52), size: r(2, 4.2), life: r(3.2, 4.4) });
+    if (name === 'confetti') for (let i = 0; i < 26; i++) push({ kind: 'paper', x: r(-12, 12), y: -110, vx: r(-150, 150), vy: r(-250, -90), g: 330, size: r(4, 7), life: r(1, 1.7), rot: r(0, 6), tone: Math.floor(r(0, 5)) });
     if (name === 'zzz') push({ kind: 'z', x: 34, y: -118, vx: 9, vy: -17, size: r(17, 24), life: 1.8, rot: r(-0.2, 0.2) });
   }
 
@@ -34,6 +40,14 @@ export class Effects {
       if (p.kind === 'star') { ctx.fillStyle = '#ffe08a'; ctx.fill(starPath(0, 0, p.size, 5, 0.5)); }
       if (p.kind === 'crumb') { ctx.fillStyle = '#e7c48c'; ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size); }
       if (p.kind === 'puff') { ctx.fillStyle = 'rgba(232,232,242,.75)'; ctx.beginPath(); ctx.arc(0, 0, p.size * (0.7 + t), 0, 7); ctx.fill(); }
+      if (p.kind === 'drop') { ctx.strokeStyle = 'rgba(150,205,255,.85)'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0.5, -p.size); ctx.stroke(); }
+      if (p.kind === 'flake') { ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.beginPath(); ctx.arc(Math.sin(p.age * 2 + p.size * 9) * 7, 0, p.size, 0, 7); ctx.fill(); }
+      if (p.kind === 'paper') { ctx.fillStyle = PAPER[p.tone]; ctx.rotate(p.age * 7); ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2 + Math.sin(p.age * 12) * 2); }
+      if (p.kind === 'note') {
+        ctx.font = `700 ${p.size}px "Segoe UI Symbol", "Segoe UI", sans-serif`;
+        ctx.lineWidth = 3.5; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(20,20,30,.65)'; ctx.strokeText('\u266a\u266b\u2669'[p.tone], 0, 0);
+        ctx.fillStyle = PAPER[p.tone]; ctx.fillText('\u266a\u266b\u2669'[p.tone], 0, 0);
+      }
       if (p.kind === 'z') {
         ctx.font = `800 ${p.size}px "Segoe UI", sans-serif`;
         ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(20,20,30,.6)'; ctx.strokeText('z', 0, 0);

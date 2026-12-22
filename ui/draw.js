@@ -1,6 +1,8 @@
 // Draws him. Everything is vector and driven by a pose, so any two poses blend smoothly.
 // Units: 0,0 is the ground under his feet, y goes down, he is about 150 units tall sitting.
 
+import { drawEars, drawPattern, drawScarf, drawUmbrella, drawWorn, earShapes } from './extras.js';
+
 const TAU = Math.PI * 2;
 const mix = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -28,7 +30,49 @@ export const OUTFITS = {
     line: '#6f5561',
     eye: ['#2b1b1c', '#422a28', '#9a6a55'],
     blush: '247,150,150',
-    ears: true,
+    ears: 'bear',
+  },
+  cat: {
+    glow: [255, 190, 150],
+    cloth: ['#4a4552', '#33303b', '#211f28'], fold: 'rgba(190,180,205,.3)', inside: ['#18161d', '#2b2832'],
+    skin: ['#fffaf0', '#f9edda', '#e4cfb4'], outline: '#ffe3d1', line: '#17151c', eye: ['#1c1410', '#4a2f12', '#f0a94a'],
+    blush: '255,140,130', ears: 'cat', inner: '#f2a3ae',
+  },
+  frog: {
+    glow: [170, 235, 130],
+    cloth: ['#a5d977', '#7fbe58', '#5c9a41'], fold: 'rgba(40,88,30,.4)', inside: ['#3f6b30', '#5a8a44'],
+    skin: ['#fffaf0', '#f9edda', '#e4cfb4'], outline: '#35552a', line: '#35552a', eye: ['#1b2414', '#2c421c', '#7fbe58'],
+    blush: '247,150,150', ears: 'frog',
+  },
+  bee: {
+    glow: [255, 214, 92],
+    cloth: ['#ffe07a', '#ffc93d', '#e5a01f'], fold: 'rgba(122,79,18,.4)', inside: ['#4a3517', '#6d4f22'],
+    skin: ['#fffaf0', '#f9edda', '#e4cfb4'], outline: '#4a3517', line: '#3a2a14', eye: ['#1d150b', '#3a2a14', '#c98a2a'],
+    blush: '255,140,120', ears: 'bee', stripes: '#3a2a14',
+  },
+  ghost: {
+    glow: [190, 215, 255],
+    cloth: ['#ffffff', '#e9edf6', '#c3cbdc'], fold: 'rgba(110,125,160,.4)', inside: ['#20222e', '#363a4c'],
+    skin: ['#f8f6fd', '#dcd7e8', '#aea8c4'], outline: '#5d6680', line: '#5d6680', eye: ['#08090c', '#1a2040', '#8ab4ff'],
+    blush: '255,140,170', ears: false,
+  },
+  stars: {
+    glow: [150, 160, 255],
+    cloth: ['#3b3f8f', '#262a66', '#14163d'], fold: 'rgba(150,160,240,.36)', inside: ['#0a0b22', '#181a44'],
+    skin: ['#f8f6fd', '#dcd7e8', '#aea8c4'], outline: '#dfe2ff', line: '#12132e', eye: ['#08090c', '#141a48', '#8ea0ff'],
+    blush: '255,140,190', ears: false, sparkle: true,
+  },
+  royal: {
+    glow: [255, 208, 110],
+    cloth: ['#8a3f8f', '#642a70', '#3d1848'], fold: 'rgba(240,180,240,.32)', inside: ['#1c0a22', '#33153c'],
+    skin: ['#f8f6fd', '#dcd7e8', '#aea8c4'], outline: '#ffe9b8', line: '#250f2c', eye: ['#0c080c', '#351a10', '#ffb84d'],
+    blush: '255,140,170', ears: false, crown: true,
+  },
+  snow: {
+    glow: [160, 225, 255],
+    cloth: ['#b9defa', '#8cbfe8', '#5f93c4'], fold: 'rgba(40,80,130,.35)', inside: ['#1b2f4a', '#2e4a6e'],
+    skin: ['#f8f6fd', '#dcd7e8', '#aea8c4'], outline: '#f4fbff', line: '#294c73', eye: ['#08101c', '#12304e', '#6fd0ff'],
+    blush: '255,140,170', ears: false, trim: '#ffffff',
   },
 };
 
@@ -39,16 +83,17 @@ export const REST = {
   lid: 0.27, wide: 0, blush: 0.55,
   lhx: -31, lhy: -26, rhx: 31, rhy: -26,
   glow: 0.55, hat: 0, hammer: 0, bag: 0, sword: 0, watch: 0, dial: 0,
+  phones: 0, shades: 0, scarf: 0, umbrella: 0,
   eyes: 'open', mouth: 'smile', prop: '',
 };
 
-function gradient(ctx, x0, y0, x1, y1, stops) {
+export function gradient(ctx, x0, y0, x1, y1, stops) {
   const g = ctx.createLinearGradient(x0, y0, x1, y1);
   stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c));
   return g;
 }
 
-function ellipse(x, y, rx, ry, rot = 0) {
+export function ellipse(x, y, rx, ry, rot = 0) {
   const p = new Path2D();
   p.ellipse(x, y, rx, ry, rot, 0, TAU);
   return p;
@@ -74,7 +119,7 @@ export function heartPath(x, y, s) {
   return p;
 }
 
-function moonPath(x, y, r, rot) {
+export function moonPath(x, y, r, rot) {
   const p = new Path2D();
   const inner = new Path2D();
   inner.arc(0, 0, r, 0.62, TAU - 0.62);
@@ -241,6 +286,7 @@ function drawBody(ctx, p, theme, glow) {
   ctx.fill(path);
   ctx.save();
   ctx.clip(path);
+  drawPattern(ctx, theme, 'body');
   ctx.strokeStyle = theme.fold;
   ctx.lineWidth = 1.6;
   ctx.lineCap = 'round';
@@ -398,14 +444,7 @@ function drawMouth(ctx, p, theme) {
 
 function drawHead(ctx, p, theme, glow) {
   const hood = hoodPath(theme, p.turn, p.tip);
-  if (theme.ears) for (const s of [-1, 1]) {
-    ctx.fillStyle = theme.cloth[1];
-    const ear = ellipse(s * 39 + p.turn * 3 + p.tip * 0.4, -44, 14, 14);
-    ctx.fill(ear);
-    ctx.strokeStyle = theme.line; ctx.lineWidth = 1.5; ctx.stroke(ear);
-    ctx.fillStyle = theme.cloth[2];
-    ctx.fill(ellipse(s * 38 + p.turn * 3 + p.tip * 0.4, -42, 7.5, 7.5));
-  }
+  drawEars(ctx, p, theme, false);
   ctx.fillStyle = gradient(ctx, -22, -62, 22, 40, theme.cloth);
   ctx.fill(hood);
   ctx.strokeStyle = theme.line; ctx.lineWidth = 1.5; ctx.stroke(hood);
@@ -413,6 +452,7 @@ function drawHead(ctx, p, theme, glow) {
   // Soft sheen and folds on the fabric.
   ctx.save();
   ctx.clip(hood);
+  drawPattern(ctx, theme, 'hood');
   const sheen = ctx.createRadialGradient(-22, -44, 2, -22, -44, 46);
   sheen.addColorStop(0, theme.ears ? 'rgba(255,255,255,.4)' : 'rgba(170,176,214,.28)');
   sheen.addColorStop(1, 'rgba(255,255,255,0)');
@@ -470,6 +510,8 @@ function drawHead(ctx, p, theme, glow) {
     ctx.fillStyle = `rgb(${glow.map((c) => Math.round(mix(c, 255, 0.25)))})`;
     ctx.fill(m);
   }
+  drawEars(ctx, p, theme, true);
+  drawWorn(ctx, p, theme, opening);
 }
 
 function drawHat(ctx, p, theme) {
@@ -622,7 +664,7 @@ function drawProp(ctx, p, glow) {
 }
 
 /** A soft glow from a few wide, faint strokes. Far cheaper than a blur. */
-function halo(ctx, path, glow, strength, spread = 1) {
+export function halo(ctx, path, glow, strength, spread = 1) {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.strokeStyle = `rgba(${glow},${0.04 + strength * 0.075})`;
@@ -657,7 +699,7 @@ export function drawBuddy(ctx, p, outfit = 'moon', tint = null) {
   shape.addPath(ellipse(p.lhx, p.lhy, 8, 7.6), body);
   shape.addPath(ellipse(p.rhx, p.rhy, 8, 7.6), body);
   shape.addPath(hoodPath(theme, p.turn, p.tip), skull);
-  if (theme.ears) for (const s of [-1, 1]) shape.addPath(ellipse(s * 39 + p.turn * 3 + p.tip * 0.4, -44, 14, 14), skull);
+  for (const ear of earShapes(theme, p)) shape.addPath(ear, skull);
   sleeves.addPath(sleevePath(-1, p.lhx, p.lhy), body);
   sleeves.addPath(sleevePath(1, p.rhx, p.rhy), body);
   halo(ctx, shape, glow, p.glow);
@@ -682,11 +724,12 @@ export function drawBuddy(ctx, p, outfit = 'moon', tint = null) {
     ctx.restore();
   };
   arms(false);
-  ctx.save(); ctx.translate(0, lift); drawCollar(ctx, p, theme, glow); ctx.restore();
+  ctx.save(); ctx.translate(0, lift); drawCollar(ctx, p, theme, glow); drawScarf(ctx, p, theme); ctx.restore();
   ctx.save(); head(); drawHead(ctx, p, theme, glow); drawHat(ctx, p, theme); ctx.restore();
   arms(true);
   if (p.hammer > 0) { ctx.save(); ctx.translate(0, lift); drawHammer(ctx, p, theme); ctx.restore(); }
   if (p.sword > 0 || p.watch > 0) { ctx.save(); ctx.translate(0, lift); drawTools(ctx, p, theme); ctx.restore(); }
+  if (p.umbrella > 0) { ctx.save(); ctx.translate(0, lift); drawUmbrella(ctx, p, theme); ctx.restore(); }
   if (p.prop) {
     ctx.save(); ctx.translate(0, lift);
     drawProp(ctx, p, glow);

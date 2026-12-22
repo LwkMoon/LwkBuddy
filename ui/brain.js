@@ -3,6 +3,7 @@
 // Positions are real screen pixels. `k` is how many pixels one drawing unit takes up.
 
 import { REST } from './draw.js';
+import { breath } from './games.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mix = (a, b, t) => a + (b - a) * t;
@@ -64,6 +65,11 @@ export class Buddy {
     this.hungry = false;       // a file is being held over him
     this.fullAt = 0;           // chewing until then
     this.alert = false;        // telling you something that stays until you poke him
+    this.music = false;        // something is playing, so the headphones are on
+    this.danceUntil = 0;
+    this.sky = {};             // what he wears for the weather: { umbrella, scarf, shades }
+    this.hiding = null;        // { at } during hide and seek
+    this.breathing = null;     // when the breathing exercise started
     this.today = { pokes: 0, pets: 0, throws: 0 };
   }
 
@@ -134,6 +140,7 @@ export class Buddy {
   pointerUp() { if (this.press) this.press.up = true; }
 
   grab() {
+    if (this.hiding) this.found();
     if (this.state === 'home') this.fx('poof');
     this.go('held');
     this.ground = null; this.goal = null; this.emote = null;
@@ -162,6 +169,7 @@ export class Buddy {
 
   poke() {
     this.squashV -= 5;
+    if (this.hiding) return this.found();
     this.pokes += 1; this.pokeCool = 5; this.today.pokes += 1;
     if (this.alert) { this.alert = false; this.emote = null; this.events.push({ type: 'dismiss' }); return; }
     if (this.state === 'away') { this.events.push({ type: 'sign' }); return; }
@@ -211,6 +219,44 @@ export class Buddy {
     if (this.state === 'walk' || this.state === 'peek') this.go('idle');
     this.goal = null; this.sink = 0;
   }
+
+  /** Hide and seek: vanishes, and only the tip of his hood shows somewhere. */
+  hide() {
+    if (this.state === 'held' || this.state === 'air' || this.asking || this.alert) return false;
+    this.settle();
+    if (this.drive) this.setDrive(false);
+    const w = this.monitor().work;
+    const perch = this.random() < 0.65 ? this.findPerch(9999) : null;
+    if (perch) { this.x = perch.x; this.y = perch.y; this.ground = { id: perch.id, off: perch.off }; this.newGround = this.clock + 0.3; }
+    else {
+      // Somewhere along the taskbar, but not right where he was, and not in the corners:
+      // Windows puts notifications and other things there that would take your click.
+      const from = this.x;
+      for (let i = 0; i < 12 && Math.abs(this.x - from) < w.w * 0.2; i++) this.x = this.range(w.x + w.w * 0.16, w.x + w.w * 0.7);
+      this.ground = { floor: true }; this.y = this.floor();
+    }
+    this.go('peek');
+    this.sink = HIDDEN; this.peekFor = 60;
+    this.hiding = { at: this.clock };
+    return true;
+  }
+
+  found() {
+    const seconds = Math.max(1, Math.round(this.clock - this.hiding.at));
+    this.hiding = null; this.sink = 0;
+    this.go('idle');
+    this.fx('bell');
+    this.events.push({ type: 'found', seconds });
+  }
+
+  breathe() { this.settle(); this.breathing = this.clock; }
+
+  dance(seconds) { this.settle(); this.danceUntil = this.clock + seconds; }
+
+  get dancing() { return this.clock < this.danceUntil && this.state === 'idle' && !this.chatting && !this.asking && !this.alert && !this.guard && this.breathing === null; }
+
+  /** Moving on the spot, so he needs smoother drawing than when he just sits. */
+  get lively() { return this.dancing || this.breathing !== null; }
 
   /** Something needs your answer: stop whatever he is doing and hold it up. */
   holdUp(on) {
@@ -440,7 +486,8 @@ export class Buddy {
     if (!this.ground) { this.go('air'); return false; }
     if (this.ground.floor) { this.y = this.floor(); return true; }
     const index = this.world.windows.findIndex((w) => w.id === this.ground.id);
-    const rect = ride ?? null;
+    // Right after hiding, the last reading is still about the place he left.
+    const rect = (this.clock < (this.newGround ?? 0) ? this.world.windows[index] : ride) ?? null;
     const lost = !rect || index < 0 || !this.standable(rect);
     if (rect && index >= 0) Object.assign(this.world.windows[index], rect);
     if (!lost) {
@@ -518,6 +565,10 @@ export class Buddy {
       this.feel({ lid: 0.34, mouth: this.pick(['smirk', 'cat', 'flat']) }, 3);
       return;
     }
+    if (this.music && !this.guard && this.random() < 0.5) {
+      this.danceUntil = this.clock + this.range(4, 8);
+      return;
+    }
     const roll = this.random();
     if (this.stay || this.guard || roll < 0.34) {
       this.feel(this.pick([
@@ -540,7 +591,7 @@ export class Buddy {
     this.go('walk');
   }
 
-  findPerch() {
+  findPerch(reach = 620) {
     const k = this.k, spots = [];
     const m = this.monitor();
     this.world.windows.forEach((w, i) => {
@@ -549,7 +600,7 @@ export class Buddy {
       for (let n = 0; n < 5; n++) {
         const x = this.range(w.x + 30 * k, w.x + w.w - 30 * k);
         const inside = x > m.work.x + HALF * k && x < m.work.x + m.work.w - HALF * k;
-        if (inside && Math.abs(x - this.x) < 620 * k && this.edgeShows(i, x)) { spots.push({ x, y: w.y }); break; }
+        if (inside && Math.abs(x - this.x) < reach * k && this.edgeShows(i, x)) { spots.push({ x, y: w.y, id: w.id, off: x - w.x }); break; }
       }
     });
     return spots.length ? this.pick(spots) : null;
@@ -585,7 +636,7 @@ export class Buddy {
 
     // Petting: rubbing the cursor over him without clicking.
     this.petCool -= dt;
-    if (!s.down && moved > 1 && this.hit() && ['idle', 'sleep', 'home', 'peek', 'drive'].includes(this.state)) {
+    if (!s.down && moved > 1 && !this.hiding && this.hit() && ['idle', 'sleep', 'home', 'peek', 'drive'].includes(this.state)) {
       this.petting += moved / this.k;
       if (this.petting > 340 && this.petCool <= 0) { this.petting = 0; this.petCool = 3.5; this.pet(); }
     } else this.petting = Math.max(0, this.petting - 160 * dt);
@@ -594,6 +645,8 @@ export class Buddy {
     this.nextChat -= dt;
 
     if (this.grounded && !this.hold(s.ride)) { /* he is falling now */ }
+    if (this.hiding && this.state !== 'peek') this.hiding = null; // his window moved, or you needed him
+    if (this.breathing !== null && (this.state !== 'idle' || this.asking || this.alert || breath(this.clock - this.breathing).done)) this.breathing = null;
     // Called back while halfway out of the screen: step inside again.
     if (this.ground?.floor && !this.goal?.out) {
       const w = this.monitor().work;
@@ -620,6 +673,13 @@ export class Buddy {
         else if (Math.floor(this.t / 1.9) !== Math.floor((this.t - dt) / 1.9)) this.fx('zzz');
         break;
       case 'peek':
+        if (this.hiding) {
+          // Slowly gets braver, so nobody has to search forever.
+          this.sink = mix(this.sink, this.t < 1.5 ? HIDDEN : 121 - Math.min(26, this.t * 0.5) + Math.sin(this.t * 2.2) * 3, 1 - Math.exp(-6 * dt));
+          if ((this.t > 20 && this.t < 58) && Math.floor(this.t / 12) !== Math.floor((this.t - dt) / 12)) this.say('hideHint');
+          if (this.t > this.peekFor) { this.hiding = null; this.sink = 0; this.go('idle'); this.fx('poof'); this.events.push({ type: 'hidden' }); }
+          break;
+        }
         if (this.t < 0.45) this.sink = mix(0, HIDDEN, this.t / 0.45);
         else if (this.t < 1.3) this.sink = HIDDEN;
         else if (this.t < this.peekFor) this.sink = mix(this.sink, PEEKING, 1 - Math.exp(-9 * dt));
@@ -627,7 +687,7 @@ export class Buddy {
         break;
       case 'idle':
         this.wait -= dt;
-        if (this.chatting || this.asking || this.alert || this.hungry || this.clock < this.fullAt) break;
+        if (this.chatting || this.asking || this.alert || this.lively || this.hungry || this.clock < this.fullAt) break;
         if (this.working && !this.emote && (this.nextTap -= dt) <= 0) {
           this.nextTap = this.range(9, 20);
           this.tapUntil = this.clock + this.range(1.6, 2.6);
@@ -733,8 +793,26 @@ export class Buddy {
       }
     }
 
+    if (this.state !== 'sleep' && this.state !== 'home') { want.scarf = this.sky.scarf ? 1 : 0; want.shades = this.sky.shades && !this.chatting ? 1 : 0; }
+    if (this.sky.umbrella && free && !this.guard && !this.dancing && this.breathing === null) Object.assign(want, { umbrella: 1, rhx: 47, rhy: -52 });
+    if (this.music && !['sleep', 'held', 'air', 'away'].includes(this.state)) {
+      want.phones = 1; want.hat = 0;
+      if (this.state === 'idle' && !this.chatting && !this.asking) {
+        const beat = this.clock * 6;
+        want.tilt = Math.sin(beat / 2) * 0.05; want.headY = Math.abs(Math.sin(beat / 2)) * 2;
+      }
+    }
+    if (this.dancing) {
+      const beat = this.clock * 7.5, side = Math.sin(beat / 2), up = Math.abs(Math.sin(beat));
+      Object.assign(want, { sit: 0, eyes: 'happy', mouth: 'cat', blush: 0.9, glow: 0.9, umbrella: 0, sway: side * 9, tilt: side * 0.13, rot: side * 0.07, headX: side * 5, headY: -up * 3, turn: side * 0.4,
+        lhx: -40 + side * 8, rhx: 40 + side * 8, lhy: -46 - side * 24, rhy: -46 + side * 24, sy: 1 + up * 0.045, sx: 1 - up * 0.03 });
+      rate = 24;
+      const bar = Math.floor(beat / Math.PI);
+      if (bar !== this.bar) { this.bar = bar; if (bar % 2) this.fx('note'); }
+    }
+
     if (this.emote && this.clock >= this.emote.until) this.emote = null;
-    if (this.emote?.pose.prop && free) { want.sword = 0; want.watch = 0; }
+    if (this.emote?.pose.prop && free) { want.sword = 0; want.watch = 0; want.umbrella = 0; }
     if (this.emote && !['held', 'air', 'walk'].includes(this.state)) {
       Object.assign(want, this.emote.pose);
       mood = this.emote.mood ?? mood;
@@ -747,6 +825,12 @@ export class Buddy {
       rate = 26;
       if (chew > 0 && !this.chewed) this.fx('crumbs');
       this.chewed = chew > 0;
+    }
+
+    if (this.breathing !== null) {
+      const { full } = breath(this.clock - this.breathing);
+      Object.assign(want, { eyes: 'shut', mouth: full > 0.5 ? 'smile' : 'o', tilt: 0, turn: 0, sword: 0, watch: 0, prop: '', sy: 0.97 + full * 0.13, sx: 0.98 + full * 0.09, lhx: -20, rhx: 20, lhy: -34 - full * 5, rhy: -34 - full * 5, glow: 0.25 + full * 0.9 });
+      rate = 7;
     }
 
     // Everything eases, except the rotation of a tumble, which must track exactly.

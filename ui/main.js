@@ -1,5 +1,6 @@
 // Joins his brain, his drawing and the real desktop together.
 import { Buddy, MOODS, TALL } from './brain.js';
+import { drawDream, drawPlant } from './extras.js';
 import { drawBuddy, drawGround, drawLabel, drawPeek, drawSign, drawTent, OUTFITS } from './draw.js';
 import { Effects } from './fx.js';
 import { greeting, line } from './lines.js';
@@ -7,6 +8,8 @@ import { Speech } from './speech.js';
 import { createTalk } from './talk.js';
 import { createSidekick } from './sidekick.js';
 import { createHands } from './hands.js';
+import { createSoul } from './soul.js';
+import { mumble } from './voice.js';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -23,6 +26,7 @@ const form = document.querySelector('#chat');
 const buddy = new Buddy();
 const effects = new Effects();
 const settings = { outfit: 'moon', size: 'medium', stay: false, quiet: false, met: false, brain: 'sonnet', dailyLimit: 100, day: '', count: 0,
+  music: true, mumble: false, city: null, diskTold: 0,
   copies: false, morning: '', evening: '',
   distractions: ['youtube', 'netflix', 'tiktok', 'instagram', 'facebook', 'x', 'twitter', 'reddit', 'twitch', 'prime video', 'disney+', 'steam'] };
 
@@ -31,7 +35,7 @@ const tint = [...OUTFITS.moon.glow];
 
 // ---- Speech ---------------------------------------------------------------
 
-const speech = new Speech(bubble);
+const speech = new Speech(bubble, (letter) => { if (settings.mumble && !buddy.quiet) mumble(letter); });
 
 function react(event) {
   if (event.type === 'fx') effects.add(event.name);
@@ -40,12 +44,14 @@ function react(event) {
   if (event.type === 'dismiss') hands.dismiss();
   if (event.type === 'sign') hands.sign();
   if (event.type === 'card') hands.home();
+  if (event.type === 'found') soul.found(event.seconds);
+  if (event.type === 'hidden') soul.hidden();
   if (event.type === 'say') {
     if (talk.open || sidekick.asking || (speech.active && speech.slow)) return; // Real words come first.
-    if (hands.busy || hands.looking) return;
+    if (hands.busy || hands.looking || soul.busy) return;
     if ((buddy.quiet || buddy.guard) && event.key !== 'drive') return;
     if (!event.force && Math.random() < 0.45) return;
-    speech.say(line(event.key));
+    speech.say((event.key === 'idle' && soul.idea()) || line(event.key));
   }
 }
 
@@ -111,7 +117,9 @@ function fit() {
   canvas.style.bottom = `${rise()}px`;
   canvas.width = Math.round(CALM.width * dpr);
   canvas.height = Math.round(tall * dpr);
-  document.body.className = `${settings.outfit}${talk.open ? ' chat' : ''}`;
+  const theme = OUTFITS[settings.outfit], light = ['hoodie', 'frog', 'bee', 'ghost', 'snow'].includes(settings.outfit);
+  document.body.className = `${light ? 'paper' : ''}${talk.open ? ' chat' : ''}`;
+  document.body.style.setProperty('--edge', light ? theme.cloth[2] : `rgba(${theme.glow}, .62)`);
   const at = corner();
   draw(0.001);
   invoke('resize', { x: at.x, y: at.y, w: Math.round(width * dpr), h: Math.round(height * dpr) });
@@ -148,10 +156,15 @@ function wear(outfit) {
 const talk = createTalk({
   buddy, speech, settings,
   relayout: fit,
-  act: (name) => { if (OUTFITS[name]) wear(name); else buddy.act(name); },
+  act: (name) => {
+    const outfit = name === 'starry' ? 'stars' : name;
+    if (OUTFITS[outfit]) { if (soul.life.has(outfit)) wear(outfit); } else if (name === 'hide' || name === 'breathe' || name === 'dance') soul.perform(name);
+    else buddy.act(name);
+  },
   save: () => { lastMenu = ''; syncMenu(); },
-  news: () => sidekick.work.summary() + hands.summary(),
-  local: (text) => hands.local(text),
+  news: () => sidekick.work.summary() + hands.summary() + soul.summary(),
+  local: (text) => soul.local(text) ?? hands.local(text),
+  told: () => soul.chatted(),
   tagged: (reply) => hands.tagged(reply),
 });
 
@@ -166,6 +179,13 @@ const hands = createHands({
   buddy, speech, talk, settings, effects,
   work: () => sidekick.work,
   save: () => { lastMenu = ''; syncMenu(); },
+  soul: () => soul,
+});
+
+const soul = createSoul({
+  buddy, speech, talk, settings, effects, wear,
+  hands: () => hands, sidekick: () => sidekick,
+  save: () => { lastMenu = ''; syncMenu(); },
 });
 
 let lastMenu = '';
@@ -174,7 +194,7 @@ function syncMenu() {
     asleep: buddy.state === 'sleep', home: buddy.state === 'home', stay: buddy.stay,
     drive: buddy.drive, quiet: buddy.quiet, outfit: settings.outfit, size: settings.size,
     talking: talk.open, signedOut: talk.signedOut, brain: settings.brain, watching: sidekick.watching,
-    ...hands.menu(),
+    ...hands.menu(), ...soul.menu(),
   };
   const key = JSON.stringify(state);
   if (key === lastMenu) return;
@@ -189,7 +209,7 @@ function syncMenu() {
 
 listen('menu', ({ payload }) => {
   const at = payload.indexOf(':'), kind = at < 0 ? payload : payload.slice(0, at), value = payload.slice(at + 1);
-  if (hands.chose(kind, value)) return;
+  if (hands.chose(kind, value) || soul.chose(kind, value)) return;
   if (kind === 'outfit') {
     wear(value);
     react({ type: 'say', key: value, force: true });
@@ -241,6 +261,13 @@ function draw(dt) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(buddy.k, 0, 0, buddy.k, canvas.width / 2, canvas.height - BELOW * dpr);
   const pose = buddy.look();
+  const plant = soul.plant;
+  if (plant && sidekick.work.active.length < 3) {
+    ctx.save();
+    ctx.translate(buddy.state === 'home' ? Math.min(106, 120 / scale - 18) : 80, 0);
+    drawPlant(ctx, plant.kind, plant.grown, plant.thirsty, buddy.clock, OUTFITS[settings.outfit].outline);
+    ctx.restore();
+  }
   if (buddy.tent > 0) drawTent(ctx, buddy.tent, pose, settings.outfit, rgb, buddy.clock);
   if (buddy.state === 'away') drawSign(ctx, buddy.clock, rgb);
   else if (buddy.state !== 'home') {
@@ -253,6 +280,7 @@ function draw(dt) {
   const tag = hands.label();
   if (tag) drawLabel(ctx, tag, scale, 13);
   if (!['home', 'held', 'air', 'away'].includes(buddy.state)) sidekick.drawHelpers(ctx, scale, settings.outfit, buddy.clock);
+  if (soul.dream) drawDream(ctx, soul.dream, buddy.clock, rgb);
   effects.draw(ctx, dt, rgb);
 }
 
@@ -267,7 +295,7 @@ function pause() {
   if (buddy.state === 'walk' && !buddy.goal?.run) return 12;
   if (!buddy.calm) return 0;
   const near = Math.hypot(buddy.cursor.x - buddy.x, buddy.cursor.y - buddy.y + 70 * buddy.k) < 170 * buddy.k;
-  if (near || buddy.emote || buddy.hungry || buddy.clock < buddy.fullAt || hands.looking || (buddy.timing && buddy.timing.left < 12) || effects.busy || speech.typing || talk.open || sidekick.asking) return 24;
+  if (near || buddy.emote || buddy.hungry || buddy.clock < buddy.fullAt || hands.looking || (buddy.timing && buddy.timing.left < 12) || effects.busy || buddy.lively || buddy.sky.umbrella || speech.typing || talk.open || sidekick.asking) return 24;
   return buddy.calm === 2 ? 160 : 80;
 }
 
@@ -277,6 +305,7 @@ async function watchDesktop() {
     sense.hour = new Date().getHours();
     sidekick.tick();
     hands.tick();
+    soul.tick().catch(console.error);
     syncMenu();
     await sleep(buddy.calm === 2 ? 800 : 300);
   }
@@ -337,6 +366,7 @@ async function start() {
   await invoke('ready');
   sidekick.start();
   hands.start();
+  soul.start();
   watchDesktop();
   setTimeout(() => {
     if (!buddy.quiet && !talk.open && !speech.active) speech.say(line(settings.met ? greeting(sense.hour) : 'first'));

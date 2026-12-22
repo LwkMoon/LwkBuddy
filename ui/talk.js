@@ -7,11 +7,11 @@ const { listen } = window.__TAURI__.event;
 
 const HINTS = ['say something...', 'what\'s up?', 'tell me things', 'i\'m listening. kind of.'];
 
-export function createTalk({ buddy, speech, settings, relayout, act, save, news, local, tagged }) {
+export function createTalk({ buddy, speech, settings, relayout, act, save, news, local, tagged, told }) {
   const form = document.querySelector('#chat');
   const input = form.querySelector('input');
   const past = [];
-  let back = 0, run = null, raw = '', asked = '', waiting = false, focused = false, idleSince = 0, face = null;
+  let back = 0, run = null, raw = '', asked = '', waiting = false, focused = false, idleSince = 0, usedAt = 0, face = null;
   let pending = null, handed = false; // a picture waiting for your question, and whether this turn came with one
   let status = 'unknown'; // ready, signed-out, missing
 
@@ -23,9 +23,9 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     get signedOut() { return status === 'signed-out'; },
     get waiting() { return waiting; },
 
-    /** `shown` is something you just showed him: { block, hint }. */
+    /** `shown` can carry a hint for the text box, and a picture you just showed him: { hint, block }. */
     async start(shown = null) {
-      pending = shown;
+      pending = shown?.block ? shown : null;
       if (talk.open) return input.focus();
       talk.open = true;
       buddy.openChat();
@@ -84,6 +84,9 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
 
     /** Called every frame: tidies up after you wander off to something else. */
     tick(now) {
+      // An empty box left open for a while closes too, or he would never get to nap.
+      if (!talk.open || waiting || input.value) usedAt = now;
+      if (talk.open && now - usedAt > 120_000 + speech.text.length * 55) return talk.end();
       if (!talk.open || focused || waiting || input.value) { idleSince = now; return; }
       if (now - idleSince > 7000 + speech.text.length * 55) talk.end();
     },
@@ -160,6 +163,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     invoke('mind_keep', { you: asked, him: reply.text, at: stamp(), day: today(), facts: handed ? [] : reply.facts }).catch(console.error);
     // What is written inside a file or picture may not send him anywhere or become a memory.
     if (!handed) tagged(reply);
+    told();
     if (reply.action) setTimeout(() => act(reply.action), 500 + reply.text.length * 18);
   });
 

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>LwkBuddy</title>
 <style>
+  body { --edge: rgba(134, 245, 176, .6); }
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
   canvas { position: absolute; left: calc(50% + var(--lean, 0px)); bottom: 0; transform: translateX(-50%); cursor: grab; }
   canvas.held { cursor: grabbing; }
@@ -11,17 +12,17 @@
     position: absolute; left: calc(50% + var(--lean, 0px)); box-sizing: border-box; width: max-content; max-width: 218px;
     padding: 7px 12px 8px; border-radius: 15px; pointer-events: none;
     font: 600 13px/1.32 "Segoe UI Variable Text", "Segoe UI", sans-serif;
-    color: #eefaf2; background: rgba(23, 23, 31, .95); border: 1.5px solid rgba(134, 245, 176, .6);
+    color: #eefaf2; background: rgba(23, 23, 31, .95); border: 1.5px solid var(--edge);
     opacity: 0; transform: translateX(-50%) translateY(6px) scale(.92); transform-origin: 50% 100%;
     transition: opacity .16s, transform .2s cubic-bezier(.3, 1.6, .5, 1);
   }
   #bubble.on { opacity: 1; transform: translateX(-50%); }
   #bubble::after {
     content: ""; position: absolute; left: calc(50% + var(--tail, 0px)); bottom: -6px; width: 9px; height: 9px;
-    margin-left: -5px; background: inherit; border: solid rgba(134, 245, 176, .6); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+    margin-left: -5px; background: inherit; border: solid var(--edge); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
   }
   #bubble i { font-style: normal; visibility: hidden; }
-  #words { max-height: 196px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: rgba(134,245,176,.5) transparent; }
+  #words { max-height: 196px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
   .chat #bubble { max-width: 306px; pointer-events: auto; user-select: text; font-weight: 500; }
   .thinking #words::after { content: "..."; letter-spacing: 3px; font-weight: 800; animation: blink 1s steps(2) infinite; }
   @keyframes blink { 50% { opacity: .35; } }
@@ -52,15 +53,14 @@
   #chat input {
     width: 100%; box-sizing: border-box; padding: 8px 14px 9px; border-radius: 18px; outline: none;
     font: 500 13px "Segoe UI Variable Text", "Segoe UI", sans-serif;
-    color: #f2fbf5; caret-color: #86f5b0; background: rgba(23, 23, 31, .97); border: 1.5px solid rgba(134, 245, 176, .75);
+    color: #f2fbf5; caret-color: var(--edge); background: rgba(23, 23, 31, .97); border: 1.5px solid var(--edge);
   }
   #chat input:focus { box-shadow: 0 0 0 3px rgba(134, 245, 176, .2); }
   #chat input::placeholder { color: #9aa5a0; }
-  .hoodie #chat input { color: #4d3743; caret-color: #9a7fc0; background: #fffaf1; border-color: #b9a6cf; }
-  .hoodie #chat input:focus { box-shadow: 0 0 0 3px rgba(185, 166, 207, .35); }
-  .hoodie #chat input::placeholder { color: #8f7a86; }
-  .hoodie #bubble { color: #5d4552; background: rgba(255, 250, 241, .97); border-color: #b9a6cf; }
-  .hoodie #bubble::after { border-color: #b9a6cf; }
+  .paper #chat input { color: #40323c; caret-color: #40323c; background: #fffaf1; }
+  .paper #chat input:focus { box-shadow: 0 0 0 3px rgba(150, 140, 160, .3); }
+  .paper #chat input::placeholder { color: #857580; }
+  .paper #bubble { color: #4d3a46; background: rgba(255, 250, 241, .97); }
 </style>
 </head>
 <body>

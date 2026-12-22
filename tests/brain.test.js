@@ -206,3 +206,35 @@ test('during focus time he stays where he is', () => {
   assert.equal(b.x, x);
   assert.equal(d.said.length, 0);
 });
+
+test('hide and seek: hides, can be found with a click, and wins if you give up', () => {
+  const d = desk({ windows: [win(4, 300, 420, 600, 250)] }).run(3), { b } = d;
+  assert.ok(b.hide());
+  d.run(5);
+  assert.equal(b.state, 'peek');
+  assert.ok(b.sink > 90, 'only the tip of his hood shows');
+  d.cursor = { x: b.x, y: b.y - 10 };
+  assert.ok(b.hit(d.cursor));
+  b.pointerDown(d.cursor); d.down = true; d.run(0.1); d.down = false; d.run(0.1);
+  assert.ok(d.fx.includes('found'));
+  assert.equal(b.hiding, null);
+  assert.equal(b.today.pokes, 0);
+  d.cursor = { x: 5, y: 5 };
+  assert.ok(b.hide());
+  d.run(62);
+  assert.ok(d.fx.includes('hidden') && d.said.includes('hideHint'));
+  b.ring({ prop: 'note' });
+  assert.ok(!b.hide(), 'not while he is telling you something');
+});
+
+test('breathing ends by itself, music brings the headphones', () => {
+  const d = desk().run(3), { b } = d;
+  b.breathe(); d.run(3.9);
+  assert.ok(b.look().sy > 1.06);
+  d.run(58);
+  assert.equal(b.breathing, null);
+  b.music = true; b.stay = true; d.run(60);
+  assert.ok(b.look().phones > 0.9 && d.fx.includes('note'));
+  b.music = false; d.run(3);
+  assert.ok(b.look().phones < 0.05);
+});

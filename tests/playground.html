@@ -15,7 +15,7 @@ const el=document.createElement('iframe'),cur={x:10,y:10,d:false},on=[];
 const wins=()=>[...document.querySelectorAll('.w')].reverse().map((e)=>{const r=e.getBoundingClientRect();return{id:[...document.querySelectorAll('.w')].indexOf(e)+1,x:r.x,y:r.y,w:r.width,h:r.height}});
 window.calls={};
 const api={
- world:()=>({monitors:[{full:{x:0,y:0,w:innerWidth,h:innerHeight},work:{x:0,y:0,w:innerWidth,h:innerHeight-40}}],windows:wins(),idle_ms:0}),
+ world:()=>({monitors:[{full:{x:0,y:0,w:innerWidth,h:innerHeight},work:{x:0,y:0,w:innerWidth,h:innerHeight-40}}],windows:wins(),idle_ms:window.idle??0}),
  frame:(a)=>{el.style.left=a.x+'px';el.style.top=a.y+'px';el.style.pointerEvents=a.solid?'auto':'none';return{cx:cur.x,cy:cur.y,down:cur.d,ride:wins().find(w=>w.id===a.ride)??null}},
  resize:(a)=>{el.width=a.w;el.height=a.h;el.style.left=a.x+'px';el.style.top=a.y+'px'},
  load_settings:()=>JSON.parse(localStorage.buddy??'{}'), save_settings:(a)=>{localStorage.buddy=JSON.stringify(a.settings)},
@@ -26,8 +26,11 @@ const api={
  snap:()=>true, snap_forget:()=>null, ring:()=>{window.rang=(window.rang??0)+1},
  crop:(a)=>{const p=new Uint8Array(a.w*a.h*4);for(let i=0;i<p.length;i+=4){p[i]=(i/4%a.w)/a.w*255;p[i+1]=120;p[i+2]=200;p[i+3]=255}window.cropped=a;return p.buffer},
  copies:()=>1, copied:()=>'copied words & things', copy_back:(a)=>{window.gave=a.text;return true}, distraction:()=>window.wander??null, project_state:()=>({changed:9,since:20000}),
+ mind_past:()=>({chats:0,since:''}), wakes_with_windows:()=>false, wake_with_windows:()=>true, hear:()=>window.loud??0, health:()=>window.pc??{battery:80,plugged:true,free_gb:40,total_gb:195},
+ dream:(a)=>{window.dreamt=a;return JSON.stringify({diary:'they focused for a while today. i held the sword the whole time. my arm hurts. worth it.',dream:'the taskbar was a river and we sailed a sticky note.',pictures:['fish','window','rocket'],lines:['a fresh line from a dream.'],memory:[]})}, memory_tidy:(a)=>{window.tidied=a;return true}, scrapbook_open:(a)=>{window.book=a.page},
  trip_start:(a)=>{window.asked=a;return 5}, trip_stop:()=>null, postcard_keep:(a)=>{window.card=a;return 'card.html'}, postcard_list:()=>window.card?['2026-12-23-best-mic.html']:[], postcard_open:(a)=>{window.opened=a.name},
 };
+window.code=63;window.weather=async(u)=>({ok:true,json:async()=>/geocoding/.test(u)?{results:[{name:'Oslo',latitude:59.9,longitude:10.7}]}:{current:{time:'2026-12-23T13:00',temperature_2m:window.temp??5,weather_code:window.code,is_day:1},hourly:{time:[],precipitation_probability:[]},daily:{temperature_2m_max:[9],temperature_2m_min:[1]}}});
 window.kept=[];window.signedIn=new URLSearchParams(location.search).get('out')===null;
 const REPLIES=['[mood smug] oh so now you want to talk. fine. i was only sitting here for three hours.[remember they finally said hi]','[mood love] ok that one got me. do not tell the taskbar. [do hearts]','[mood proud] honest answer? ship the small version first. you always start with the giant plan, then the giant plan eats your weekend. pick the one bit you would show a friend, make that feel good, and let the rest wait. i will sit on your editor and stare at you until it is done. lovingly. well. neutrally.'];
 let turn=0,runId=0,timer=null;
@@ -43,7 +46,7 @@ const track=(w,ox=()=>0,oy=()=>0)=>{for(const t of['pointermove','pointerdown','
 track(window);
 const html=(await(await fetch('/ui/index.html')).text()).replace('<head>','<head><base href="/ui/">');
 window.__TAURI__={core:{invoke:async(n,a)=>{calls[n]=(calls[n]??0)+1;return structuredClone(api[n]?.(a)??null)}},event:{listen:async(n,f)=>on.push([n,f])}};
-el.srcdoc=html.replace('<base','<script>window.__TAURI__=parent.__TAURI__<\/script><base');
+el.srcdoc=html.replace('<base','<script>window.__TAURI__=parent.__TAURI__;const real=window.fetch;window.fetch=(u,...r)=>/open-meteo/.test(u)?parent.weather(String(u)):real(u,...r)<\/script><base');
 el.onload=()=>{track(el.contentWindow,()=>el.offsetLeft,()=>el.offsetTop)};
 document.body.append(el);
 let grab=null;for(const w of document.querySelectorAll('.w')){w.onpointerdown=(e)=>{grab=[w,e.clientX-w.offsetLeft,e.clientY-w.offsetTop]}}

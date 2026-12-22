@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>Looks</title>
+<!-- Every outfit and prop on one page. Serve the project folder and open it. -->
+<style>body{margin:0;background:linear-gradient(140deg,#27364f,#5b4a72)}canvas{display:block}</style>
+<canvas width="1240" height="800"></canvas>
+<script type="module">
+import { REST, drawBuddy, drawTent } from '/ui/draw.js';
+import { drawDream, drawPlant } from '/ui/extras.js';
+import { FLOWERS, PICTURES, WARDROBE } from '/ui/life.js';
+const ctx = document.querySelector('canvas').getContext('2d');
+const at = (x, y, k, f) => { ctx.save(); ctx.translate(x, y); ctx.scale(k, k); f(); ctx.restore(); };
+WARDROBE.forEach((w, i) => at(75 + i * 136, 190, 0.92, () => drawBuddy(ctx, { ...REST, turn: i % 2 ? 0.25 : -0.2, eyes: 'open' }, w.id)));
+WARDROBE.forEach((w, i) => at(75 + i * 136, 400, 0.92, () => drawBuddy(ctx, { ...REST, sit: i % 3 ? 1 : 0, phones: i % 3 === 0 ? 1 : 0, shades: i % 3 === 1 ? 1 : 0, scarf: i % 3 ? 1 : 0, umbrella: i % 3 === 2 ? 1 : 0, rhx: i % 3 === 2 ? 47 : 31, rhy: i % 3 === 2 ? -52 : -26, turn: i % 2 ? 0.3 : 0 }, w.id)));
+Object.keys(FLOWERS).forEach((kind, i) => at(60 + i * 80, 560, 1.25, () => drawPlant(ctx, kind, 1, false, i)));
+[0, 0.05, 0.2, 0.45, 0.8].forEach((g, i) => at(590 + i * 80, 560, 1.25, () => drawPlant(ctx, 'poppy', g, false, i)));
+at(1000, 560, 1.25, () => drawPlant(ctx, 'tulip', 0.5, true, 1));
+at(1130, 565, 0.9, () => { drawPlant(ctx, 'daisy', 1, false, 1); });
+PICTURES.forEach((name, i) => at(30 + i * 100, 900 - 20, 1, () => drawDream(ctx, [name], 2.5, [120, 150, 215])));
+document.title = 'ready';
+</script>

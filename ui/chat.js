@@ -1,4 +1,5 @@
 // Understands his replies: hides the tags, and turns them into faces, actions and memories.
+import { WARDROBE } from './life.js';
 
 export const FACES = {
   happy: { eyes: 'happy', mouth: 'cat', blush: 0.9 },
@@ -17,7 +18,7 @@ export const FACES = {
 
 export const THINKING = { lookX: 0.6, lookY: -1, lid: 0.12, mouth: 'flat', lhx: -16, lhy: -52, tilt: 0.08 };
 
-const ACTIONS = new Set(['nap', 'home', 'come', 'hop', 'stay', 'wander', 'hearts', 'star', 'moon', 'hoodie']);
+const ACTIONS = new Set(['nap', 'home', 'come', 'hop', 'stay', 'wander', 'hearts', 'star', 'hide', 'breathe', 'dance', ...WARDROBE.map((w) => w.id).filter((id) => id !== 'stars'), 'starry']);
 const KINDS = ['mood', 'do', 'remember', 'remind', 'trip', 'focus'];
 const TAG = /\[(mood|do|remember|remind|trip|focus)\s*:?\s+([^\]]*)\]/gi;
 

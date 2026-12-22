@@ -18,7 +18,7 @@ pub const NO_WINDOW: u32 = 0x0800_0000;
 const NEW_CONSOLE: u32 = 0x0000_0010;
 const REST_AFTER: Duration = Duration::from_secs(5 * 60);
 const RECALL: usize = 14; // past exchanges he is reminded of when he wakes up
-const PERSONA: &str = include_str!("persona.md");
+pub const PERSONA: &str = include_str!("persona.md");
 
 struct Running {
     id: u64,
@@ -113,7 +113,7 @@ pub fn command(exe: &Path) -> Command {
     c
 }
 
-fn clip(s: &str, max: usize) -> &str {
+pub fn clip(s: &str, max: usize) -> &str {
     match s.char_indices().nth(max) {
         Some((i, _)) => &s[..i],
         None => s,
@@ -314,6 +314,21 @@ pub fn mind_keep(you: String, him: String, at: String, day: String, facts: Vec<S
         }
     }
     Ok(())
+}
+
+#[derive(Serialize)]
+pub struct Past {
+    chats: usize,
+    since: String,
+}
+
+/// How much you two have talked so far, and since which day.
+#[tauri::command(async)]
+pub fn mind_past() -> Past {
+    let log = folder().and_then(|f| fs::read_to_string(f.join("chat.jsonl")).ok()).unwrap_or_default();
+    let first = log.lines().next().and_then(|l| serde_json::from_str::<Value>(l).ok());
+    let since = first.and_then(|v| v["at"].as_str().map(|a| clip(a, 10).to_string())).unwrap_or_default();
+    Past { chats: log.lines().count(), since }
 }
 
 /// Opens his notes in your text editor, so you can read, fix or delete anything.
