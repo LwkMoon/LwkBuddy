@@ -123,6 +123,10 @@ test('ears: music counts, a notification does not', () => {
   assert.ok(e.playing);
   for (let i = 0; i < 30; i++) e.hear(0, 0.3);
   assert.ok(!e.playing);
+  // Real music at a low volume, as measured on a real PC. A muted sound card hisses at about 0.0003.
+  const quiet = new Ears(), hiss = new Ears();
+  for (let i = 0; i < 40; i++) { quiet.hear(0.009 + (i % 5) * 0.001, 0.3); hiss.hear(0.0003, 0.3); }
+  assert.ok(quiet.playing && !hiss.playing);
 });
 
 test('the scrapbook shows everything and lets nothing through', () => {

@@ -59,22 +59,26 @@ function placeBubble(winY) {
   sidekick.card.style.visibility = sidekick.asking ? '' : 'hidden';
   bubble.style.visibility = sidekick.asking ? 'hidden' : '';
   const box = sidekick.asking ? sidekick.card : bubble;
-  if (!speech.active && !sidekick.asking) return;
   const top = buddy.state === 'home' ? 164 : buddy.state === 'away' ? 92 : TALL - buddy.sink + 4;
   const m = buddy.monitor().full;
   // Slide sideways and down as needed so the words never run off the screen.
   const mid = buddy.x;
   const nudge = (half) => {
-    if (mid - half * dpr < m.x) return (m.x - mid) / dpr + half;
-    if (mid + half * dpr > m.x + m.w) return (m.x + m.w - mid) / dpr - half;
-    return 0;
+    let by = 0;
+    if (mid - half * dpr < m.x) by = (m.x - mid) / dpr + half;
+    else if (mid + half * dpr > m.x + m.w) by = (m.x + m.w - mid) / dpr - half;
+    // Whatever happens, never past the side of his own window, which would slice the box off.
+    const room = Math.max(0, width / 2 - half);
+    return Math.max(-room - lean, Math.min(room - lean, by));
   };
+  // The text box follows him even while he says nothing.
+  if (talk.open) form.style.marginLeft = `${nudge(131)}px`;
+  if (!speech.active && !sidekick.asking) return;
   const half = box.offsetWidth / 2 + 6, shift = nudge(half);
   const highest = height + (winY - m.y) / dpr - box.offsetHeight - 4;
   box.style.bottom = `${Math.min(rise() + BELOW + top * scale + 6, highest)}px`;
   box.style.marginLeft = `${shift}px`;
   box.style.setProperty('--tail', `${-Math.max(-half + 22, Math.min(half - 22, shift))}px`);
-  if (talk.open) form.style.marginLeft = `${nudge(131)}px`;
 }
 
 /** Is the cursor on his words or the text box? */

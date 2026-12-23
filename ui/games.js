@@ -36,10 +36,10 @@ export function breath(t) {
 export class Ears {
   constructor() { this.heard = 0; this.playing = false; }
 
-  /** level: 0 to 1. dt: seconds since the last one. */
+  /** level: 0 to 1, where quiet music is about 0.01 and silence is 0. dt: seconds since the last one. */
   hear(level, dt) {
-    this.heard = level > 0.015 ? Math.min(8, this.heard + dt) : Math.max(0, this.heard - dt * 1.2);
-    if (!this.playing && this.heard > 6) this.playing = true;
+    this.heard = level > 0.002 ? Math.min(8, this.heard + dt) : Math.max(0, this.heard - dt * 1.2);
+    if (!this.playing && this.heard > 4) this.playing = true;
     if (this.playing && this.heard <= 1) this.playing = false;
     return this.playing;
   }

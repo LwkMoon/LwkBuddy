@@ -133,7 +133,9 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
       count();
       breathing();
       if (settings.music) {
+        const had = buddy.music;
         buddy.music = ears.hear(await invoke('hear', { on: true }) ?? 0, dt);
+        if (buddy.music && !had && buddy.state === 'idle' && !buddy.lively && !buddy.guard && !buddy.hiding) buddy.dance(7);
         if (buddy.music && now - musicTold > 45 * MIN) { musicTold = now; later(line('music'), { eyes: 'happy', mouth: 'cat' }, 2); }
       } else if (buddy.music || ears.heard) { buddy.music = false; ears.heard = 0; ears.playing = false; invoke('hear', { on: false }); }
       outside(now, here);

@@ -797,7 +797,7 @@ export class Buddy {
     if (this.sky.umbrella && free && !this.guard && !this.dancing && this.breathing === null) Object.assign(want, { umbrella: 1, rhx: 47, rhy: -52 });
     if (this.music && !['sleep', 'held', 'air', 'away'].includes(this.state)) {
       want.phones = 1; want.hat = 0;
-      if (this.state === 'idle' && !this.chatting && !this.asking) {
+      if (this.state === 'idle' && !this.asking) {
         const beat = this.clock * 6;
         want.tilt = Math.sin(beat / 2) * 0.05; want.headY = Math.abs(Math.sin(beat / 2)) * 2;
       }
