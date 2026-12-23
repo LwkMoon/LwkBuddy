@@ -120,7 +120,7 @@ Plain requests like the ones above are understood on this PC and use none of you
   scrapbook from the menu, or say `scrapbook`, to read it all. Once he knows 25 things about you he also tidies
   `memory.md` while he sleeps, and keeps the old version as `memory-before-tidying.md`.
 - **A plant** grows with your focus time, four hours from seed to flower. Finished flowers go in his garden.
-- **Outfits** are earned by things you do together. The menu shows how far along each one is.
+- **Outfits** are earned by things you do together. The menu shows how far along each one is. One of them only opens with a secret code.
 - **Weather:** off until you say `my city is oslo`. He then dresses for it, and warns you about rain in the morning
   note. `weather` asks, `forget my city` switches it off.
 - **Music:** he puts on headphones and dances when something is playing.

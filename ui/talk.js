@@ -8,7 +8,7 @@ const { listen } = window.__TAURI__.event;
 
 const HINTS = ['say something...', 'what\'s up?', 'tell me things', 'i\'m listening. kind of.'];
 
-export function createTalk({ buddy, speech, settings, relayout, act, save, news, local, tagged, told, asking }) {
+export function createTalk({ buddy, speech, settings, relayout, act, save, news, secret, local, tagged, told, asking }) {
   const form = document.querySelector('#chat');
   const input = form.querySelector('input');
   const past = [];
@@ -195,6 +195,9 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
 
   async function send(text, prompt = text, blocks = []) {
     if (!blocks.length) {
+      // A secret stays one: not in the chat history, and his brain never hears it.
+      const psst = secret(text);
+      if (psst) { back = 0; return speech.say(psst, talk.open); }
       let quick = local(text);
       if (quick?.then) {
         speech.think();

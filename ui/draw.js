@@ -74,6 +74,13 @@ export const OUTFITS = {
     skin: ['#f8f6fd', '#dcd7e8', '#aea8c4'], outline: '#f4fbff', line: '#294c73', eye: ['#08101c', '#12304e', '#6fd0ff'],
     blush: '255,140,170', ears: false, trim: '#ffffff',
   },
+  // Black and gold, and the headphones are part of it.
+  special: {
+    glow: [244, 200, 119],
+    cloth: ['#3b3630', '#221f1b', '#12100e'], fold: 'rgba(200,170,120,.3)', inside: ['#0b0b10', '#191922'],
+    skin: ['#fdf8ee', '#e9dcc6', '#b9a686'], outline: '#f8dfa8', line: '#17130e', eye: ['#0b0806', '#2e1c08', '#f4c877'],
+    blush: '255,140,170', ears: false, phones: ['#f4c877', '#c98528'],
+  },
 };
 
 export const REST = {

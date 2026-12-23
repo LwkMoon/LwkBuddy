@@ -125,9 +125,11 @@ export function drawWorn(ctx, p, theme, opening) {
     ctx.fillStyle = '#7f3f3a'; for (const s of [-1, 1]) { const bow = new Path2D(); bow.moveTo(0, -36); bow.quadraticCurveTo(s * 11, -47, s * 13, -37); bow.quadraticCurveTo(s * 10, -30, 0, -36); bow.closePath(); ctx.fill(bow); ctx.stroke(bow); }
     ctx.restore();
   }
-  if (p.phones > 0.02 && p.sleuth < 0.4) {
+  // Some outfits come with their own pair, music or not.
+  const phones = theme.phones ? 1 : p.phones;
+  if (phones > 0.02 && p.sleuth < 0.4) {
     ctx.save();
-    ctx.translate(p.turn * 4, (1 - p.phones) * -34); ctx.globalAlpha = Math.min(1, p.phones * 1.6);
+    ctx.translate(p.turn * 4, (1 - phones) * -34); ctx.globalAlpha = Math.min(1, phones * 1.6);
     const wide = theme.ears ? 53 : 54, band = new Path2D();
     band.moveTo(-wide, 2); const top = theme.ears ? -61 : -69;
     band.bezierCurveTo(-wide - 2, -44, -30, top, p.tip * 0.4, top); band.bezierCurveTo(30, top, wide + 2, -44, wide, 2);
@@ -138,7 +140,7 @@ export function drawWorn(ctx, p, theme, opening) {
     for (const s of [-1, 1]) {
       const cup = new Path2D(); cup.roundRect(s * wide - 9, -12, 18, 32, 8);
       ctx.strokeStyle = theme.outline; ctx.lineWidth = 4; ctx.stroke(cup);
-      ctx.fillStyle = gradient(ctx, 0, -12, 0, 20, ['#ff9ec4', '#d86a98']); ctx.fill(cup);
+      ctx.fillStyle = gradient(ctx, 0, -12, 0, 20, theme.phones ?? ['#ff9ec4', '#d86a98']); ctx.fill(cup);
       ctx.strokeStyle = '#4a2438'; ctx.lineWidth = 1.5; ctx.stroke(cup);
     }
     ctx.restore();

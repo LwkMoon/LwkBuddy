@@ -39,6 +39,9 @@ export const LINES = {
   stars: ['i\'m wearing the whole night.', 'some of these are real.'],
   royal: ['you may continue.', 'the crown is heavy. my head is large.'],
   snow: ['the trim is SO soft.', 'cold outside. not in here.'],
+  special: ['black and gold. i look expensive.', 'the headphones stay on. it\'s part of the look.'],
+  unlocked: ['...who told you that. fine. moon special. black and gold.', 'shh. not so loud. ok. it\'s yours. well, mine.'],
+  codeNo: ['nope.', 'that\'s not it. nice try.', 'no. i\'m not giving hints either.'],
 
   earned: ['wait. i got something. {x}. because you {y}.', 'new outfit just dropped: {x}. you {y}. that did it.'],
   bloom: ['it BLOOMED. it\'s a {x}. you did that by sitting still.', 'look. LOOK. a {x}. i\'m putting it in the garden.'],

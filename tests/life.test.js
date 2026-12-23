@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Life, Stamina, WARDROBE, FLOWERS, readDream, special } from '../ui/life.js';
+import { Life, Stamina, WARDROBE, FLOWERS, fingerprint, opens, readDream, special } from '../ui/life.js';
 import { ask, dress, findCity, lookOutside, report, understand } from '../ui/weather.js';
 import { BREATHS, Ears, breath, play, round } from '../ui/games.js';
 import { scrapbook } from '../ui/scrapbook.js';
@@ -33,6 +33,22 @@ test('outfits are earned once, and the menu shows how far along you are', () => 
   const winter = new Life(null); winter.seen(at('2026-12-23T10:00'));
   assert.deepEqual(winter.earned().map((w) => w.id), ['snow']);
   for (const w of WARDROBE) assert.ok(LINES[w.id]?.length, `${w.id} has nothing to say`);
+});
+
+test('one outfit can only be opened with the secret code', () => {
+  const l = new Life(null);
+  Object.assign(l.stats, { pets: 9999, throws: 9999, trips: 9999, works: 9999, focus: 99999, chats: 9999, days: 9999, best: 9999, winter: true });
+  assert.ok(!l.earned().some((w) => w.id === 'special'));
+  assert.ok(l.wardrobe().some(([id, label, on]) => id === 'special' && label.includes('secret code') && !on));
+  // A made up code, because the real one is not written down anywhere in here.
+  const lock = fingerprint('pear7');
+  for (const t of ['pear7', 'Pear 7.', ' PEAR-7 ', 'the code is pear7', 'the secret code is: pear 7', 'password pear7']) assert.ok(opens(t, lock), t);
+  for (const t of ['', '...', 'pear', 'pear77', 'i ate pear7', 'pear7 please', 'x'.repeat(500)]) assert.ok(!opens(t, lock), t);
+  for (const t of ['', 'pear7', 'special', 'moon special', 'code', 'the code is']) assert.ok(!opens(t), t);
+  assert.ok(l.unlock('special'));
+  assert.ok(!l.unlock('special'));
+  assert.ok(l.has('special') && l.summary().includes('headphones'));
+  assert.ok(new Life(JSON.parse(JSON.stringify(l.save()))).has('special'));
 });
 
 test('focus grows the plant into a flower for the garden, then a new kind starts', () => {

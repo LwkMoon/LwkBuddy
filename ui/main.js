@@ -188,6 +188,7 @@ const talk = createTalk({
   },
   save: () => { lastMenu = ''; syncMenu(); },
   news: () => sidekick.work.summary() + hands.summary() + soul.summary() + skills.summary(),
+  secret: (text) => soul.secret(text),
   local: (text) => soul.local(text) ?? hands.local(text) ?? skills.local(text),
   told: () => soul.chatted(),
   asking: () => sidekick.asking,

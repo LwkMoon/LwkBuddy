@@ -16,7 +16,27 @@ export const WARDROBE = [
   { id: 'stars', name: 'Starry cloak', need: (s) => [Math.floor(s.focus / 60), 5], how: 'focus for 5 hours' },
   { id: 'royal', name: 'Royal cloak', need: (s) => [s.best, 7], how: 'see him 7 days in a row' },
   { id: 'snow', name: 'Snow cloak', need: (s) => [s.winter ? 1 : 0, 1], how: 'be here in winter' },
+  { id: 'special', name: 'Moon Special', need: () => [0, 1], how: 'say the secret code' },
 ];
+
+/** A fingerprint of a text, so a secret can be checked without being written down here. */
+export function fingerprint(text) {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (const c of `lwk:${text}`) {
+    const n = c.codePointAt(0);
+    a = Math.imul(a ^ n, 2654435761); b = Math.imul(b ^ n, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+
+const LOCK = '1xhqbv04wtv';
+/** Is this the secret code? Typed or said out loud, with or without "the code is". */
+export function opens(text, lock = LOCK) {
+  const said = text.toLowerCase().replace(/^\s*(?:the |my )?(?:secret )?(?:code|password)(?: is)?:? /, '').replace(/[^\p{L}\p{N}]/gu, '');
+  return said !== '' && said.length < 40 && fingerprint(said) === lock;
+}
 
 export const FLOWERS = {
   daisy: ['#fffdf4', '#ffc53d'], poppy: ['#ff7a6b', '#3b2333'], bluebell: ['#8ab4ff', '#fff3c4'],
@@ -93,6 +113,13 @@ export class Life {
     const out = WARDROBE.filter((w) => w.need && !this.owned.includes(w.id) && w.need(this.stats)[0] >= w.need(this.stats)[1]);
     this.owned.push(...out.map((w) => w.id));
     return out;
+  }
+
+  /** For an outfit that is not earned but opened. Returns true the first time. */
+  unlock(id) {
+    if (this.has(id)) return false;
+    this.owned.push(id);
+    return true;
   }
 
   /** Lines for the menu: [id, label, can wear]. */
@@ -181,7 +208,7 @@ export class Life {
   summary(now = Date.now()) {
     const s = this.stats, out = [];
     if (s.days > 1) out.push(`you have known them for ${s.days} days`);
-    const extra = this.owned.map((id) => (id === 'stars' ? 'starry' : id));
+    const extra = this.owned.map((id) => ({ stars: 'starry', special: 'special (black and gold, with headphones, opened with a secret code)' }[id] ?? id));
     if (extra.length) out.push(`outfits you earned: ${extra.join(', ')}`);
     if (this.plant) out.push(`your plant, fed by their focus time, is ${this.thirsty(now) ? 'droopy and thirsty' : this.stage}`);
     if (this.garden.length) out.push(`flowers in your garden: ${this.garden.length}`);

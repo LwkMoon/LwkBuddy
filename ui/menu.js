@@ -101,7 +101,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
   /** Does something and closes the menu. With `keep` it stays open, for switches. */
   const act = (id, keep = false) => () => {
     if (keep) { choose(id); return setTimeout(menu.refresh, 60); }
-    const typing = ['talk', 'look', 'drive', 'play:rps'].includes(id);
+    const typing = ['talk', 'look', 'drive', 'play:rps', 'secret'].includes(id);
     menu.close(typing);
     choose(id);
   };
@@ -183,7 +183,9 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       g.translate(72, 138); g.scale(0.84, 0.84);
       drawBuddy(g, { ...REST, lid: 0.1, mouth: earned ? 'cat' : 'flat' }, id, OUTFITS[id].glow);
       if (!earned) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = 'rgba(120,120,140,.38)'; g.fillRect(0, 0, 144, 144); }
-      return el('button', { className: s.outfit === id ? 'on' : '', disabled: !earned, title: label, onclick: act(`outfit:${id}`, true) }, c, el('span', { textContent: label.replace(/^\?+\s*/, '') }));
+      // One of them asks for a code instead.
+      const code = !earned && id === 'special';
+      return el('button', { className: s.outfit === id ? 'on' : '', disabled: !earned && !code, title: label, onclick: code ? act('secret') : act(`outfit:${id}`, true) }, c, el('span', { textContent: label.replace(/^\?+\s*/, '') }));
     }))]],
   };
 

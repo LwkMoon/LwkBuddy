@@ -1,7 +1,7 @@
 // His life of his own: dreams and the diary, the weather, his plant, outfits, music, games and small worries.
 import { FACES } from './chat.js';
 import { play, round, breath, Ears } from './games.js';
-import { Life, Stamina, readDream, special } from './life.js';
+import { Life, Stamina, opens, readDream, special } from './life.js';
 import { line } from './lines.js';
 import { scrapbook } from './scrapbook.js';
 import { ask, dress, findCity, lookOutside, report } from './weather.js';
@@ -19,7 +19,7 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
   let sky = null, skyAt = 0, skyTry = 0, showSky = 0;
   let health = null, healthAt = 0, lowTold = false;
   let soon = [], lastSoft = started, lastTick = started, before = { ...buddy.today };
-  let dreaming = false, breathWords = '', musicTold = 0;
+  let dreaming = false, breathWords = '', musicTold = 0, askedCode = 0;
 
   const keep = () => invoke('store_save', { name: 'life', value: life.save() }).catch(console.error);
   const face = (name, seconds = 5) => buddy.feel(FACES[name], seconds);
@@ -71,7 +71,8 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
       if (kind === 'play') {
         if (value === 'rps') talk.start({ hint: 'rock, paper or scissors?' });
         else { const said = game({ type: value }); if (said) say(said); }
-      } else if (kind === 'scrapbook') say(open());
+      } else if (kind === 'secret') { askedCode = Date.now(); talk.start({ hint: 'what\'s the code?' }); }
+      else if (kind === 'scrapbook') say(open());
       else if (kind === 'dance') { settings.music = !settings.music; if (settings.music) say(line('music')); }
       else if (kind === 'mumble') { settings.mumble = !settings.mumble; say(line(settings.mumble ? 'mumbleOn' : 'mumbleOff')); }
       else if (kind === 'wakes') wake(!wakes);
@@ -79,6 +80,23 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
       else return false;
       save();
       return true;
+    },
+
+    /** The code for the outfit you can't earn. Null when this was not about that. */
+    secret(text) {
+      const guess = Date.now() - askedCode < 2 * MIN && text.trim().split(/\s+/).length < 3;
+      askedCode = 0;
+      if (opens(text)) {
+        const first = life.unlock('special');
+        if (first) { keep(); effects.add('confetti'); }
+        wear('special'); save();
+        buddy.feel(first ? GIFT : FACES.proud, 7);
+        return line(first ? 'unlocked' : 'special');
+      }
+      if (!guess) return null;
+      askedCode = Date.now();
+      face('smug');
+      return line('codeNo');
     },
 
     /** Things he can answer or do without his brain. Null when it was something else. */
