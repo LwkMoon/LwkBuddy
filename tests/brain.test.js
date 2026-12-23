@@ -238,3 +238,24 @@ test('breathing ends by itself, music brings the headphones', () => {
   b.music = false; d.run(3);
   assert.ok(b.look().phones < 0.05);
 });
+
+test('hangs from the notch, knocks on it, and lets go when it opens or leaves', () => {
+  const notch = { x: 588, y: 0, w: 190, h: 32 };
+  const make = () => { const d = desk({ seed: 4 }); d.b.k = 0.78; d.notch = notch; d.run(3); return d; };
+  const up = () => { const d = make(); d.b.go('idle'); assert.ok(d.b.visit(3)); for (let i = 0; i < 12 && d.b.state !== 'hang'; i++) d.run(1); assert.equal(d.b.state, 'hang'); return d; };
+  let d = up();
+  assert.ok(Math.abs(d.b.x - 683) < 1 && Math.abs(d.b.y - (32 + 154 * 0.78)) < 1);
+  d.run(3);
+  assert.equal(d.fx.filter((f) => f === 'knock').length, 3);
+  assert.ok(Math.abs(d.b.look().rot - Math.PI) < 0.4, 'upside down');
+  d.cursor = { x: 680, y: 10 }; d.run(1);
+  assert.ok(d.said.includes('notchOpen') && d.b.state !== 'hang');
+  d = up(); d.notch = null; d.run(2);
+  assert.ok(d.said.includes('notchGone') && d.b.state === 'idle');
+  for (const [name, after] of [['call', ['walk', 'idle']], ['home', ['walk', 'home']], ['sleep', ['sleep']], ['drive', ['drive']]]) { d = up(); d.b.command(name); d.run(2.5); assert.ok(after.includes(d.b.state), `${name} ended in ${d.b.state}`); }
+  d = up(); d.b.openChat(); d.run(2); assert.equal(d.b.state, 'idle');
+  d = up(); d.b.ring({ prop: 'note' }); d.run(2); assert.ok(d.b.alert && ['idle', 'walk'].includes(d.b.state));
+  d = up(); d.drag([[600, 300], [500, 400]]); d.run(3); assert.notEqual(d.b.state, 'hang');
+  d = up(); d.run(60); assert.notEqual(d.b.state, 'held');
+  d = make(); d.notch = null; d.run(0.1); assert.equal(d.b.visit(), false);
+});

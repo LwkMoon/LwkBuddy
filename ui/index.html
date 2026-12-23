@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <title>LwkBuddy</title>
+<link rel="stylesheet" href="menu.css">
 <style>
   body { --edge: rgba(134, 245, 176, .6); }
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
-  canvas { position: absolute; left: calc(50% + var(--lean, 0px)); bottom: 0; transform: translateX(-50%); cursor: grab; }
-  canvas.held { cursor: grabbing; }
+  body > canvas { position: absolute; left: calc(50% + var(--lean, 0px)); bottom: 0; transform: translateX(-50%); cursor: grab; }
+  body > canvas.held { cursor: grabbing; }
   #bubble {
     position: absolute; left: calc(50% + var(--lean, 0px)); box-sizing: border-box; width: max-content; max-width: 218px;
     padding: 7px 12px 8px; border-radius: 15px; pointer-events: none;
@@ -21,7 +22,12 @@
     content: ""; position: absolute; left: calc(50% + var(--tail, 0px)); bottom: -6px; width: 9px; height: 9px;
     margin-left: -5px; background: inherit; border: solid var(--edge); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
   }
-  #bubble i { font-style: normal; visibility: hidden; }
+  #bubble.under { transform-origin: 50% 0; }
+  #bubble.under::after { bottom: auto; top: -6px; border-width: 1.5px 0 0 1.5px; }
+  #words i { font-style: normal; visibility: hidden; }
+  #bars { display: none; align-items: center; gap: 4px; height: 20px; padding: 0 3px; }
+  .hearing #bars { display: flex; } .hearing #words { display: none; }
+  #bars i { width: 4px; height: 4px; border-radius: 2px; background: #ff9ec4; transition: height .08s; }
   #words { max-height: 196px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
   .chat #bubble { max-width: 306px; pointer-events: auto; user-select: text; font-weight: 500; }
   .thinking #words::after { content: "..."; letter-spacing: 3px; font-weight: 800; animation: blink 1s steps(2) infinite; }
@@ -70,12 +76,13 @@
   <svg width="58" height="58" viewBox="0 0 58 58" fill="none"><path d="M33 33l17 17" stroke="#1b1b25" stroke-width="11" stroke-linecap="round"/><path d="M34 34l16 16" stroke="#c98d4f" stroke-width="7" stroke-linecap="round"/><circle cx="19" cy="19" r="15.500" stroke="#1b1b25" stroke-width="6"/><circle cx="19" cy="19" r="15.500" fill="rgba(210,240,255,.16)" stroke="#ffc53d" stroke-width="3.500"/><path d="M19 15v8M15 19h8" stroke="#fff" stroke-width="1.500"/></svg>
   <p>drag over what you want to show me. enter for the whole screen, esc to cancel.</p>
 </div>
-<div id="bubble" role="status"><div id="words"><b style="font-weight:inherit"></b><i></i></div></div>
+<div id="bubble" role="status"><div id="bars"><i></i><i></i><i></i><i></i><i></i></div><div id="words"><b style="font-weight:inherit"></b><i></i></div></div>
 <section id="ask" role="alertdialog" aria-labelledby="who">
   <header><b id="who"></b><button id="later" title="Leave it for Claude Code's own prompt">later</button></header>
   <pre></pre>
   <footer><button id="no">Deny</button><button id="yes">Allow once</button></footer>
 </section>
+<nav id="menu" tabindex="-1" aria-label="What he can do"></nav>
 <form id="chat"><input type="text" maxlength="4000" autocomplete="off" spellcheck="false" aria-label="Talk to him"></form>
 <script type="module" src="main.js"></script>
 </body>

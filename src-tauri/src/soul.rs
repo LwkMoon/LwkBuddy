@@ -101,6 +101,13 @@ pub fn dream(asleep: State<Asleep>, notes: String, chats: usize, model: String) 
         let _ = done.send(last);
     });
     let answer = wait.recv_timeout(DREAM_TIME);
+    // He leaves by himself when he is done. Cutting him off could spoil your sign-in.
+    for _ in 0..100 {
+        if !matches!(child.try_wait(), Ok(None)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let _ = child.kill();
     let _ = child.wait();
     let v = answer.map_err(|_| "timed out")?.ok_or("stopped")?;
@@ -251,7 +258,7 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
-fn read_value(key: &str, name: &str) -> Option<String> {
+pub fn read_value(key: &str, name: &str) -> Option<String> {
     let (key, name) = (wide(key), wide(name));
     let mut buf = [0u16; 1024];
     let mut size = std::mem::size_of_val(&buf) as u32;
@@ -259,7 +266,7 @@ fn read_value(key: &str, name: &str) -> Option<String> {
     (r == 0).then(|| String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1)]))
 }
 
-fn write_value(key: &str, name: &str, value: Option<&str>) -> bool {
+pub fn write_value(key: &str, name: &str, value: Option<&str>) -> bool {
     let (key, name) = (wide(key), wide(name));
     unsafe {
         match value.map(wide) {
@@ -267,6 +274,15 @@ fn write_value(key: &str, name: &str, value: Option<&str>) -> bool {
             None => matches!(RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()), 0 | 2),
         }
     }
+}
+
+pub fn write_number(key: &str, name: &str, value: u32) -> bool {
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, wide(key).as_ptr(), wide(name).as_ptr(), REG_DWORD, &value as *const u32 as _, 4) == 0 }
+}
+
+/// Removes one of his own keys, which never has others below it.
+pub fn forget_key(key: &str) {
+    unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, wide(key).as_ptr()) };
 }
 
 fn quoted(exe: &Path) -> String {

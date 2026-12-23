@@ -10,17 +10,26 @@ export class Speech {
   }
 
   clear() {
-    this.text = ''; this.n = 0; this.live = false; this.keep = false; this.until = 0;
-    this.bubble.classList.remove('on', 'thinking');
+    this.text = ''; this.n = 0; this.live = false; this.keep = false; this.until = 0; this.aside = false;
+    this.bubble.classList.remove('on', 'thinking', 'hearing');
   }
 
   /** `keep` leaves it up until something else happens, instead of timing out. */
   say(text, keep = false) {
     if (!text) return;
-    this.text = text; this.n = 0; this.live = false; this.keep = keep; this.until = 0; this.slow = false;
-    this.bubble.classList.remove('thinking');
+    this.text = text; this.n = 0; this.live = false; this.keep = keep; this.until = 0; this.slow = false; this.aside = false;
+    this.bubble.classList.remove('thinking', 'hearing');
     this.bubble.classList.add('on');
   }
+
+  /** Shows how loud you are instead of words. */
+  listen() {
+    this.say(' ', true);
+    this.live = true; this.slow = true;
+    this.bubble.classList.add('hearing');
+  }
+
+  get hearing() { return this.bubble.classList.contains('hearing'); }
 
   think() {
     this.say(' ', true);
@@ -28,8 +37,16 @@ export class Speech {
     this.bubble.classList.add('thinking');
   }
 
+  /** Something to read while he is still thinking. The answer replaces it. */
+  meanwhile(text) {
+    this.say(text, true);
+    this.live = true; this.aside = true;
+  }
+
   stream(text) {
+    if (this.aside) { this.aside = false; this.n = 0; }
     if (this.bubble.classList.contains('thinking')) { this.bubble.classList.remove('thinking'); this.n = 0; }
+    this.bubble.classList.remove('hearing');
     this.text = text;
   }
 

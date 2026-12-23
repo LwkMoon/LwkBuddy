@@ -15,6 +15,7 @@ use windows_sys::Win32::{
     },
     System::SystemInformation::GetTickCount,
     UI::{
+        HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::{
             GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_RBUTTON,
         },
@@ -55,6 +56,8 @@ pub struct World {
     /// Visible windows, front to back.
     windows: Vec<Platform>,
     idle_ms: u32,
+    /// LwkNotch, the other one living on this screen, while it is showing.
+    notch: Option<Rect>,
 }
 
 pub fn cursor() -> (i32, i32) {
@@ -170,7 +173,41 @@ pub fn world() -> World {
         EnumDisplayMonitors(null_mut(), std::ptr::null(), Some(on_monitor), &mut monitors as *mut _ as LPARAM);
         let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
         GetLastInputInfo(&mut last);
-        World { monitors, windows, idle_ms: GetTickCount().wrapping_sub(last.dwTime) }
+        World { monitors, windows, idle_ms: GetTickCount().wrapping_sub(last.dwTime), notch: notch() }
+    }
+}
+
+/// How big the closed notch is, from its own settings. Read once: it hardly ever changes.
+fn notch_size() -> (f64, f64) {
+    static SIZE: std::sync::OnceLock<(f64, f64)> = std::sync::OnceLock::new();
+    *SIZE.get_or_init(|| {
+        let v: serde_json::Value = std::env::var_os("APPDATA")
+            .and_then(|a| std::fs::read_to_string(std::path::Path::new(&a).join("LwkNotch\\settings.json")).ok())
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        (v["collapsed_width"].as_f64().unwrap_or(190.0), v["collapsed_height"].as_f64().unwrap_or(32.0))
+    })
+}
+
+/// Its window is as big as the open notch and mostly empty, so this works out where the closed one is.
+fn notch() -> Option<Rect> {
+    let class: Vec<u16> = "LwkNotchWindow\0".encode_utf16().collect();
+    let mut w: HWND = null_mut();
+    unsafe {
+        loop {
+            w = FindWindowExW(null_mut(), w, class.as_ptr(), std::ptr::null());
+            if w.is_null() {
+                return None;
+            }
+            let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            if IsWindowVisible(w) == 0 || GetWindowRect(w, &mut r) == 0 || r.right <= r.left {
+                continue;
+            }
+            let scale = GetDpiForWindow(w) as f64 / 96.0;
+            let (wide, high) = notch_size();
+            let (wide, high) = ((wide * scale) as i32, (high * scale) as i32);
+            return Some(Rect { x: (r.left + r.right - wide) / 2, y: r.top, w: wide, h: high });
+        }
     }
 }
 

@@ -16,12 +16,16 @@ use tauri::{AppHandle, Emitter, State};
 
 pub const NO_WINDOW: u32 = 0x0800_0000;
 const NEW_CONSOLE: u32 = 0x0000_0010;
-const REST_AFTER: Duration = Duration::from_secs(5 * 60);
+const REST_AFTER: Duration = Duration::from_secs(10 * 60);
 const RECALL: usize = 14; // past exchanges he is reminded of when he wakes up
 pub const PERSONA: &str = include_str!("persona.md");
 
 struct Running {
     id: u64,
+    /// Which message he is answering. Everything he says is marked with it.
+    turn: u64,
+    /// You interrupted him. What is left of that answer is thrown away.
+    hushed: bool,
     model: String,
     child: Child,
     stdin: ChildStdin,
@@ -108,6 +112,8 @@ pub fn command(exe: &Path) -> Command {
             c.env_remove(&key);
         }
     }
+    // Skips the chores it does at every start. They can hold up an answer by ten seconds or more.
+    c.env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
     // So his own chats are never mistaken for your work.
     c.env("LWKBUDDY_CHAT", "1");
     c
@@ -171,12 +177,16 @@ fn start(app: &AppHandle, mind: &Mind, inner: &mut Inner, model: &str) -> Result
     let id = inner.next;
     let stdin = child.stdin.take().ok_or("no stdin")?;
     let stdout = child.stdout.take().ok_or("no stdout")?;
-    inner.running = Some(Running { id, model: model.into(), child, stdin });
+    inner.running = Some(Running { id, turn: 0, hushed: false, model: model.into(), child, stdin });
 
     let (app, mind) = (app.clone(), mind.clone());
     std::thread::spawn(move || {
+        // Only the answer you are waiting for gets through.
         let tell = |kind, text: &str| {
-            let _ = app.emit("mind", Thought { run: id, kind, text: text.into() });
+            let turn = mind.0.lock().unwrap().running.as_ref().filter(|r| r.id == id && !r.hushed && r.turn > 0).map(|r| r.turn);
+            if let Some(run) = turn {
+                let _ = app.emit("mind", Thought { run, kind, text: text.into() });
+            }
         };
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
@@ -190,12 +200,13 @@ fn start(app: &AppHandle, mind: &Mind, inner: &mut Inner, model: &str) -> Result
                     tell("limit", v["rate_limit_info"]["status"].as_str().unwrap_or(""));
                 }
                 Some("result") => {
-                    let mut inner = mind.0.lock().unwrap();
-                    inner.busy = false;
-                    inner.used = Some(Instant::now());
-                    drop(inner);
                     let failed = v["is_error"].as_bool().unwrap_or(false);
                     tell(if failed { "error" } else { "done" }, v["result"].as_str().unwrap_or(""));
+                    let mut inner = mind.0.lock().unwrap();
+                    if inner.running.as_ref().is_some_and(|r| r.id == id) {
+                        inner.busy = false;
+                        inner.used = Some(Instant::now());
+                    }
                 }
                 _ => {}
             }
@@ -204,24 +215,50 @@ fn start(app: &AppHandle, mind: &Mind, inner: &mut Inner, model: &str) -> Result
         let mut inner = mind.0.lock().unwrap();
         if inner.running.as_ref().is_some_and(|r| r.id == id) {
             let was_busy = std::mem::take(&mut inner.busy);
-            if let Some(mut r) = inner.running.take() {
-                let _ = r.child.wait();
-            }
+            let gone = inner.running.take();
             drop(inner);
-            if was_busy {
-                tell("error", "stopped");
+            if let Some(mut r) = gone {
+                let _ = r.child.wait();
+                if was_busy && !r.hushed {
+                    let _ = app.emit("mind", Thought { run: r.turn, kind: "error", text: "stopped".into() });
+                }
             }
         }
     });
     Ok(())
 }
 
+/// Lets him finish properly. Pulling the plug while Claude Code renews your sign-in could lose it,
+/// so he is only forced out when he has not left by himself after a while.
+fn part(mut r: Running, patience: Duration) {
+    if r.turn > 0 {
+        hush(&mut r);
+    }
+    let Running { mut child, stdin, .. } = r;
+    drop(stdin); // that is how it knows we are done
+    let until = Instant::now() + patience;
+    while Instant::now() < until {
+        if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn stop(inner: &mut Inner) {
     inner.busy = false;
-    if let Some(mut r) = inner.running.take() {
-        let _ = r.child.kill();
-        let _ = r.child.wait();
+    if let Some(r) = inner.running.take() {
+        std::thread::spawn(move || part(r, Duration::from_secs(20)));
     }
+}
+
+/// Stops the answer but keeps him awake, so the next one comes quickly.
+fn hush(r: &mut Running) -> bool {
+    r.hushed = true;
+    let ask = json!({ "type": "control_request", "request_id": format!("hush-{}", r.turn), "request": { "subtype": "interrupt" } });
+    r.stdin.write_all(format!("{ask}\n").as_bytes()).and_then(|_| r.stdin.flush()).is_ok()
 }
 
 /// Frees his memory when the conversation has gone quiet. He keeps his notes, so he picks up where you left off.
@@ -237,19 +274,26 @@ pub fn rest_when_quiet(mind: Mind) {
 
 impl Mind {
     pub fn shut_down(&self) {
-        stop(&mut self.0.lock().unwrap());
+        let gone = self.0.lock().unwrap().running.take();
+        if let Some(r) = gone {
+            part(r, Duration::from_millis(2500));
+        }
     }
 }
 
 /// Sends a message, with any pictures or files you showed him, and returns which run will answer it.
 #[tauri::command(async)]
 pub fn mind_send(app: AppHandle, mind: State<Mind>, text: String, extras: Vec<Value>, model: String) -> Result<u64, String> {
-    let model = match model.as_str() {
-        "haiku" | "opus" => model,
-        _ => "sonnet".into(),
-    };
+    let model = known(model);
     let mind = mind.inner().clone();
+    // If you just interrupted him, give him a moment to notice.
+    let until = Instant::now() + Duration::from_secs(12);
     let mut inner = mind.0.lock().unwrap();
+    while inner.busy && inner.running.as_ref().is_some_and(|r| r.hushed && r.model == model) && Instant::now() < until {
+        drop(inner);
+        std::thread::sleep(Duration::from_millis(40));
+        inner = mind.0.lock().unwrap();
+    }
     if inner.busy || inner.running.as_ref().is_some_and(|r| r.model != model) {
         stop(&mut inner);
     }
@@ -259,9 +303,11 @@ pub fn mind_send(app: AppHandle, mind: State<Mind>, text: String, extras: Vec<Va
         if inner.running.is_none() {
             start(&app, &mind, &mut inner, &model)?;
         }
+        inner.next += 1;
+        let id = inner.next;
         let r = inner.running.as_mut().unwrap();
+        (r.turn, r.hushed) = (id, false);
         if r.stdin.write_all(line.as_bytes()).and_then(|_| r.stdin.flush()).is_ok() {
-            let id = r.id;
             inner.busy = true;
             inner.used = Some(Instant::now());
             return Ok(id);
@@ -274,20 +320,66 @@ pub fn mind_send(app: AppHandle, mind: State<Mind>, text: String, extras: Vec<Va
 /// Interrupts him mid-sentence.
 #[tauri::command(async)]
 pub fn mind_stop(mind: State<Mind>) {
+    let mut inner = mind.0.lock().unwrap();
+    let busy = inner.busy;
+    if let Some(r) = inner.running.as_mut().filter(|r| busy && !r.hushed) {
+        if !hush(r) {
+            stop(&mut inner);
+        }
+    }
+}
+
+/// He got stuck, or you just signed in: the next message starts fresh.
+#[tauri::command(async)]
+pub fn mind_reset(mind: State<Mind>) {
     stop(&mut mind.0.lock().unwrap());
 }
 
-/// "ready", "signed-out" or "missing".
+/// Gets him ready while you are still typing. Waking up is the slow part, and it uses none of your plan.
+#[tauri::command(async)]
+pub fn mind_wake(app: AppHandle, mind: State<Mind>, model: String) -> Result<(), String> {
+    let mind = mind.inner().clone();
+    let mut inner = mind.0.lock().unwrap();
+    inner.used = Some(Instant::now());
+    if inner.running.is_none() {
+        start(&app, &mind, &mut inner, &known(model))?;
+    }
+    Ok(())
+}
+
+fn known(model: String) -> String {
+    if matches!(model.as_str(), "haiku" | "opus") { model } else { "sonnet".into() }
+}
+
+/// What `claude auth status` says, or nothing when it did not answer in time or made no sense.
+fn signed_in(exe: &Path) -> Option<bool> {
+    let mut child = command(exe).args(["auth", "status"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(NO_WINDOW).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = std::io::Read::read_to_string(&mut out, &mut text);
+        let _ = child.wait(); // never killed: it may be renewing your sign-in
+        let _ = tx.send(text);
+    });
+    let text = rx.recv_timeout(Duration::from_secs(40)).ok()?;
+    serde_json::from_str::<Value>(&text).ok()?["loggedIn"].as_bool()
+}
+
+/// "ready", "signed-out", "missing", or "unsure" when this PC is too busy to tell.
+/// He only asks you to sign in when Claude Code clearly said twice that you are not.
 #[tauri::command(async)]
 pub fn mind_status() -> &'static str {
     let Some(exe) = find_claude() else { return "missing" };
-    let out = command(&exe).args(["auth", "status"]).stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(NO_WINDOW).output();
-    let signed_in = out
-        .ok()
-        .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
-        .and_then(|v| v["loggedIn"].as_bool())
-        .unwrap_or(false);
-    if signed_in { "ready" } else { "signed-out" }
+    for again in [true, false] {
+        match signed_in(&exe) {
+            Some(true) => return "ready",
+            None => return "unsure",
+            Some(false) if again => std::thread::sleep(Duration::from_secs(2)),
+            Some(false) => {}
+        }
+    }
+    "signed-out"
 }
 
 /// Opens Claude Code's own sign-in, in its own window. He never sees any of it.

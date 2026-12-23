@@ -1,17 +1,21 @@
 #![windows_subsystem = "windows"]
 
 mod desktop;
+mod ears;
 mod hands;
+mod home;
 mod hooks;
 mod mind;
 mod parse;
+mod pc;
 mod soul;
+mod tune;
 mod work;
 
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex, time::Duration};
 use tauri::{
-    menu::{CheckMenuItemBuilder, ContextMenu, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder},
+    menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder},
     tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, Wry,
 };
@@ -21,7 +25,10 @@ use windows_sys::Win32::Foundation::HWND;
 const HOTKEYS: [(&str, &str); 5] =
     [("ctrl+alt+t", "talk"), ("ctrl+alt+b", "call"), ("ctrl+alt+h", "home"), ("ctrl+alt+g", "look"), ("ctrl+alt+p", "pocket:add")];
 
-/// What the right-click and tray menus should currently show.
+/// Held down while you speak to him.
+const HOLD: &str = "ctrl+alt+v";
+
+/// What the tray menu should currently show.
 #[derive(Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase", default)]
 struct MenuState {
@@ -47,6 +54,7 @@ struct MenuState {
     plant: String,
     sky: String,
     music: bool,
+    songs: bool,
     mumble: bool,
     wakes: bool,
     brain: String,
@@ -150,15 +158,14 @@ fn sync_menu(app: AppHandle, shared: State<Shared>, state: MenuState) {
     }
 }
 
+/// Quits after a moment to say goodnight, but he never holds you up.
 #[tauri::command]
-fn popup(app: AppHandle, window: WebviewWindow, shared: State<Shared>) {
-    let state = shared.menu.lock().unwrap().clone();
-    if let Ok(menu) = build_menu(&app, &state) {
-        // The menu needs focus while it is open. Hand it back once it closes.
-        let front = desktop::front();
-        let _ = menu.popup(window.as_ref().window());
-        desktop::give_focus_back(hwnd(&window), front);
-    }
+fn goodnight(app: AppHandle) {
+    let _ = app.emit("menu", "quit");
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1700));
+        app.exit(0);
+    });
 }
 
 fn settings_path() -> Option<PathBuf> {
@@ -205,6 +212,7 @@ fn build_menu(app: &AppHandle, s: &MenuState) -> tauri::Result<Menu<Wry>> {
         .item(&pick("stay", "Stay put", s.stay)?)
         .item(&pick("quiet", "Quiet mode", s.quiet)?)
         .item(&pick("dance", "Dance when music plays", s.music)?)
+        .item(&pick("songs", "Talk about my music", s.songs)?)
         .item(&pick("mumble", "Mumble out loud when he talks", s.mumble)?)
         .separator()
         .item(&pick("watch", "Watch my Claude Code", s.watching)?)
@@ -282,9 +290,17 @@ fn main() {
         return work::hook(args.get(1).is_some_and(|a| a == "ask"));
     }
 
+    if home::moving(&args) {
+        return;
+    }
+    let leaving = args.first().is_some_and(|a| a == "quit");
+
     tauri::Builder::default()
         // Starting him twice just calls the first one over.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if args.iter().any(|a| a == "quit") {
+                return app.exit(0);
+            }
             let _ = app.emit("menu", "call");
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -294,32 +310,38 @@ fn main() {
         .manage(hands::Glass::default())
         .manage(hands::Trip::default())
         .manage(soul::Asleep::default())
+        .manage(ears::Ears::default())
         .invoke_handler(tauri::generate_handler![
-            frame, world, ready, resize, take_focus, sync_menu, popup, load_settings, save_settings,
-            mind::mind_send, mind::mind_stop, mind::mind_status, mind::mind_sign_in, mind::mind_keep,
+            frame, world, ready, resize, take_focus, sync_menu, goodnight, load_settings, save_settings,
+            mind::mind_send, mind::mind_stop, mind::mind_reset, mind::mind_wake, mind::mind_status, mind::mind_sign_in, mind::mind_keep,
             mind::mind_open_memory, mind::mind_past, work::work_watching, work::work_watch, work::work_answer,
             hands::store_load, hands::store_save, hands::taste, hands::bite, hands::snap, hands::crop, hands::snap_forget,
             hands::copies, hands::copied, hands::copy_back, hands::distraction, hands::ring, hands::project_state,
             hands::trip_start, hands::trip_stop, hands::postcard_keep, hands::postcard_list, hands::postcard_open,
             soul::dream, soul::memory_tidy, soul::scrapbook_open, soul::hear, soul::health,
-            soul::wakes_with_windows, soul::wake_with_windows
+            soul::wakes_with_windows, soul::wake_with_windows, hands::snap_copy, ears::ears_level,
+            tune::tune_now, tune::tune_do, tune::volume, tune::volume_set,
+            pc::apps, pc::app_open, pc::site_open, pc::find_files, pc::found_open, pc::keep_picture,
+            pc::disk_look, pc::disk_show, pc::disk_clean
         ])
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "quit" => {
-                // A moment to say goodnight, but he never holds you up.
-                let _ = app.emit("menu", "quit");
-                let app = app.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(1700));
-                    app.exit(0);
-                });
-            }
+            "quit" => goodnight(app.clone()),
             id => {
                 let _ = app.emit("menu", id);
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
+            if leaving {
+                // Nobody was home to ask.
+                handle.exit(0);
+                return Ok(());
+            }
+            let _ = app.global_shortcut().on_shortcut(HOLD, |app, _, e| {
+                let down = e.state == ShortcutState::Pressed;
+                if down { ears::open(app) } else { ears::close() }
+                let _ = app.emit("hold", down);
+            });
             for (keys, action) in HOTKEYS {
                 // Another program may already own a hotkey. The menu still works, so carry on.
                 let _ = app.global_shortcut().on_shortcut(keys, move |app, _, e| {

@@ -53,6 +53,17 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
       };
     },
 
+    /** One line about him, for the top of his menu. */
+    about() {
+      const n = life.stats.days;
+      return `${n > 1 ? `day ${n} together` : 'we just met'}${life.stats.streak > 2 ? `, ${life.stats.streak} in a row` : ''}. ${buddy.state === 'sleep' ? 'shh.' : dreaming ? 'dreaming.' : buddy.music ? 'nice song.' : buddy.guard ? 'on guard.' : 'what.'}`;
+    },
+
+    /** Something small to mention when there is a quiet moment. */
+    later,
+    keep,
+    heard() { life.count('songs'); keep(); },
+
     /** Something his brain decided to do. He already said something about it himself. */
     perform(type) { game({ type }); },
 
@@ -156,6 +167,8 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
       if (more > 0) { life.count(k, more); any = true; }
     }
     if (any) { before = { ...buddy.today }; keep(); }
+    const things = life.furnished();
+    if (things.length) { keep(); later(line('furnished', Math.random, { x: things.map((t) => t.name.toLowerCase()).join(', ') }), GIFT, 600); }
     for (const w of life.earned()) {
       keep(); save();
       const did = { cat: 'petted me 40 times', ghost: 'threw me 25 times', frog: 'sent me on 3 trips', bee: 'finished 15 jobs', stars: 'focused for 5 hours', royal: 'came back 7 days in a row', snow: 'showed up in winter' }[w.id];

@@ -19,14 +19,14 @@ export function desk({ windows = [], monitors = [screen], seed = 1, idle = 0 } =
   const b = new Buddy({ random: rng(seed) });
   b.k = 0.8; b.x = 600; b.y = 300; b.nextChat = 1e9;
   const d = {
-    b, windows, monitors, idle, cursor: { x: 20, y: 20 }, down: false, said: [], fx: [],
+    b, windows, monitors, idle, cursor: { x: 20, y: 20 }, down: false, said: [], fx: [], notch: null,
     run(seconds, each) {
       for (let i = 0; i < seconds * 60; i++) {
         each?.(i);
         const ride = b.ground?.id != null ? d.windows.find((w) => w.id === b.ground.id) ?? null : null;
         b.step(DT, {
           cursor: { ...d.cursor }, down: d.down, hour: 14, ride: ride && { ...ride },
-          world: { monitors: d.monitors, windows: d.windows.map((w) => ({ ...w })), idle_ms: d.idle },
+          world: { monitors: d.monitors, windows: d.windows.map((w) => ({ ...w })), idle_ms: d.idle, notch: d.notch },
         });
         for (const e of b.events.splice(0)) (e.type === 'say' ? d.said : d.fx).push(e.key ?? e.name ?? e.type);
       }

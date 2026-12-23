@@ -22,6 +22,21 @@ export const FLOWERS = {
   daisy: ['#fffdf4', '#ffc53d'], poppy: ['#ff7a6b', '#3b2333'], bluebell: ['#8ab4ff', '#fff3c4'],
   moonflower: ['#c9f7dc', '#86f5b0'], tulip: ['#ff9ec4', '#ffe08a'], marigold: ['#ffb347', '#a8541b'],
 };
+/** Things for the room in his tent, and what it takes to get them. The first one was already there. */
+export const THINGS = [
+  { id: 'lights', name: 'Fairy lights' },
+  { id: 'rug', name: 'Round rug', need: (s) => [s.days, 2], how: 'see him on 2 days' },
+  { id: 'lamp', name: 'Moon lamp', need: (s) => [s.chats, 25], how: 'chat 25 times' },
+  { id: 'pillows', name: 'Pillows', need: (s) => [s.pets, 20], how: 'pet him 20 times' },
+  { id: 'map', name: 'Travel map', need: (s) => [s.trips, 2], how: 'send him on 2 trips' },
+  { id: 'poster', name: 'Band poster', need: (s) => [s.songs, 15], how: 'play him 15 songs' },
+  { id: 'radio', name: 'Old radio', need: (s) => [s.songs, 50], how: 'play him 50 songs' },
+  { id: 'books', name: 'Bookshelf', need: (s) => [s.meals, 5], how: 'feed him 5 files' },
+  { id: 'desk', name: 'Tiny laptop', need: (s) => [s.works, 10], how: 'finish 10 Claude Code jobs' },
+  { id: 'trophy', name: 'Focus trophy', need: (s) => [Math.floor(s.focus / 60), 3], how: 'focus for 3 hours' },
+  { id: 'fish', name: 'Fish, a fish', need: (s) => [s.best, 5], how: 'see him 5 days in a row' },
+];
+
 const GROWN = 240;                                  // focus minutes from seed to flower
 const STAGES = [[240, 'in full bloom'], [150, 'has a bud'], [75, 'getting leafy'], [20, 'a tiny sprout'], [0, 'a seed']];
 
@@ -30,13 +45,15 @@ export class Life {
     const s = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
     this.random = random;
     this.born = typeof s.born === 'string' ? s.born : null;
-    this.stats = { pokes: 0, pets: 0, throws: 0, trips: 0, works: 0, focus: 0, chats: 0, meals: 0, days: 0, streak: 0, best: 0, winter: false };
+    this.stats = { pokes: 0, pets: 0, throws: 0, trips: 0, works: 0, focus: 0, chats: 0, meals: 0, days: 0, streak: 0, best: 0, songs: 0, winter: false };
     for (const k in this.stats) if (typeof s.stats?.[k] === typeof this.stats[k]) this.stats[k] = s.stats[k];
     this.last = typeof s.last === 'string' ? s.last : '';
     this.owned = Array.isArray(s.owned) ? s.owned.filter((o) => WARDROBE.some((w) => w.id === o)) : [];
     this.plant = FLOWERS[s.plant?.kind] ? { kind: s.plant.kind, minutes: whole(s.plant.minutes), at: whole(s.plant.at) } : null;
     this.garden = Array.isArray(s.garden) ? s.garden.filter((g) => FLOWERS[g?.kind]) : [];
     this.games = { win: 0, lose: 0, draw: 0, found: 0, hid: 0, best: 0, ...(s.games ?? {}) };
+    this.things = Array.isArray(s.things) ? s.things.filter((t) => THINGS.some((x) => x.id === t)) : [];
+    this.away = Array.isArray(s.away) ? s.away.filter((t) => typeof t === 'string') : []; // put away for now
     this.lines = Array.isArray(s.lines) ? s.lines.filter((l) => typeof l === 'string').slice(0, 30) : [];
     this.dream = typeof s.dream?.text === 'string' ? s.dream : null; // { text, at, pictures, told }
     this.dreamt = whole(s.dreamt);                   // when he last dreamt
@@ -45,8 +62,8 @@ export class Life {
   }
 
   save() {
-    const { born, stats, last, owned, plant, garden, games, lines, dream, dreamt, fresh } = this;
-    return { born, stats, last, owned, plant, garden, games, lines, dream, dreamt, fresh };
+    const { born, stats, last, owned, plant, garden, games, things, away, lines, dream, dreamt, fresh } = this;
+    return { born, stats, last, owned, plant, garden, games, things, away, lines, dream, dreamt, fresh };
   }
 
   /** You are here today. Returns true the first time each day. */
@@ -85,6 +102,30 @@ export class Life {
       const [have, goal] = w.need(this.stats);
       return [w.id, `??? (${w.how}${goal > 1 ? `, ${Math.min(have, goal)}/${goal}` : ''})`, false];
     });
+  }
+
+  // ---- His room -------------------------------------------------------------
+
+  /** New things for his room since last time. */
+  furnished() {
+    const out = THINGS.filter((t) => t.need && !this.things.includes(t.id) && t.need(this.stats)[0] >= t.need(this.stats)[1]);
+    this.things.push(...out.map((t) => t.id));
+    return out;
+  }
+
+  /** Everything there is: { id, name, earned, out, how }. */
+  room() {
+    return THINGS.map((t) => {
+      const earned = !t.need || this.things.includes(t.id), [have, goal] = t.need?.(this.stats) ?? [1, 1];
+      return { id: t.id, name: t.name, earned, out: earned && !this.away.includes(t.id), how: earned ? '' : `${t.how}${goal > 1 ? `, ${Math.min(have, goal)}/${goal}` : ''}` };
+    });
+  }
+
+  /** Puts something out or away. Returns true when it is out now. */
+  arrange(id) {
+    if (this.away.includes(id)) { this.away = this.away.filter((t) => t !== id); return true; }
+    this.away.push(id);
+    return false;
   }
 
   // ---- The plant ------------------------------------------------------------

@@ -1,6 +1,7 @@
 // The conversation: your text box, his reply arriving in the bubble, and what he does about it.
 import { FACES, THINKING, describe, read, trouble } from './chat.js';
 import { line } from './lines.js';
+import { DONE } from './skills.js';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -14,6 +15,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
   let back = 0, run = null, raw = '', asked = '', waiting = false, focused = false, idleSince = 0, usedAt = 0, face = null;
   let pending = null, handed = false; // a picture waiting for your question, and whether this turn came with one
   let status = 'unknown'; // ready, signed-out, missing
+  let heardAt = 0, nudged = 0, last = null, retried = false; // for when his brain is slow or stuck
 
   const today = () => new Date().toLocaleDateString('en-CA');
   const stamp = () => `${today()} ${new Date().toTimeString().slice(0, 5)}`;
@@ -24,17 +26,22 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     get waiting() { return waiting; },
 
     /** `shown` can carry a hint for the text box, and a picture you just showed him: { hint, block }. */
-    async start(shown = null) {
+    async start(shown = null, quietly = false) {
       pending = shown?.block ? shown : null;
-      if (talk.open) return input.focus();
+      if (talk.open) return quietly ? null : input.focus();
       talk.open = true;
       buddy.openChat();
       relayout();
       form.classList.add('on');
       input.placeholder = shown?.hint ?? HINTS[Math.floor(Math.random() * HINTS.length)];
-      await invoke('take_focus', { on: true });
-      input.focus();
-      focused = true;
+      // When you talk out loud, whatever you were typing in keeps the keyboard.
+      if (!quietly) {
+        await invoke('take_focus', { on: true });
+        input.focus();
+        focused = true;
+      }
+      // Waking up takes a while, so he starts before you finish typing.
+      if (status !== 'signed-out') invoke('mind_wake', { model: settings.brain }).catch(console.error);
       if (status !== 'ready') check();
     },
 
@@ -53,6 +60,20 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     },
 
     toggle() { return talk.open ? talk.end() : talk.start(); },
+
+    /** Something you said out loud. Shows what he heard for a moment, then answers it. */
+    async heard(text) {
+      await talk.start(null, true);
+      if (!talk.open || waiting) return;
+      input.value = text;
+      speech.think();
+      await new Promise((r) => setTimeout(r, 700));
+      if (!talk.open || waiting || input.value !== text) return; // you are fixing it yourself
+      input.value = '';
+      const block = pending?.block;
+      pending = null;
+      send(text, `(they said this out loud, and simple software wrote it down, so some words may be wrong. go by what they probably meant.) ${text}`, block ? [block] : []);
+    },
 
     /** Hands him something and asks about it in one go. `asks` is how it goes in his diary. */
     async show(asks, prompt, blocks) {
@@ -84,6 +105,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
 
     /** Called every frame: tidies up after you wander off to something else. */
     tick(now) {
+      if (waiting) watch();
       // An empty box left open for a while closes too, or he would never get to nap.
       if (!talk.open || waiting || input.value) usedAt = now;
       if (talk.open && now - usedAt > 120_000 + speech.text.length * 55) return talk.end();
@@ -99,6 +121,8 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
         status = await invoke('mind_status');
         if (status === 'ready') {
           save();
+          await invoke('mind_reset'); // so he notices
+          invoke('mind_wake', { model: settings.brain }).catch(console.error);
           buddy.feel(FACES.surprised, 4);
           return speech.say(line('signedIn'), talk.open);
         }
@@ -109,21 +133,70 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
   async function check() {
     status = await invoke('mind_status');
     save();
-    if (talk.open && !waiting && status !== 'ready') fail(status === 'missing' ? 'missing' : 'not logged in');
+    if (talk.open && !waiting && (status === 'missing' || status === 'signed-out')) fail(status === 'missing' ? 'missing' : 'not logged in');
   }
 
   function fail(message) {
     const key = trouble(message);
     if (key === 'signedOut') status = 'signed-out';
+    if (waiting) giveBack();
     waiting = false; run = null;
     buddy.feel(key === 'usedUp' ? FACES.sleepy : FACES.worried, 6);
     speech.say(line(key), talk.open);
     save();
   }
 
+  /** An answer that never came costs you nothing, and you don't have to type it again. */
+  function giveBack() {
+    settings.count = Math.max(0, settings.count - 1);
+    if (last && !last.blocks.length && !input.value) input.value = last.text;
+  }
+
+  /** He never thinks forever: he says it is slow, and in the end he gives up. */
+  function watch() {
+    const quiet = (Date.now() - heardAt) / 1000;
+    if (!read(raw).text) {
+      if (nudged < 1 && quiet > 10) { nudged = 1; speech.meanwhile(line('slowBrain')); }
+      if (nudged < 2 && quiet > 40) { nudged = 2; speech.meanwhile(line('slowerBrain')); }
+    }
+    if (quiet < 90) return;
+    invoke('mind_reset');
+    fail('stuck');
+  }
+
+  /** Before he asks you to sign in, he checks whether that is really the problem. */
+  async function problem(message) {
+    const key = trouble(message);
+    if (retried || raw || !['signedOut', 'brainFog'].includes(key)) return fail(message);
+    retried = true;
+    const mine = last;
+    if (key === 'signedOut') {
+      const now = await invoke('mind_status');
+      if (!waiting || mine !== last) return;
+      if (now === 'signed-out' || now === 'missing') return fail(now === 'missing' ? now : 'not logged in');
+    }
+    await invoke('mind_reset');
+    if (waiting && mine === last) ask();
+  }
+
+  async function ask() {
+    const mine = last;
+    run = null; raw = ''; heardAt = Date.now();
+    try {
+      const id = await invoke('mind_send', { text: mine.prompt, extras: mine.blocks, model: settings.brain });
+      if (waiting && mine === last) run = id; else if (!waiting) invoke('mind_stop');
+    } catch (e) { if (waiting && mine === last) fail(String(e)); }
+  }
+
   async function send(text, prompt = text, blocks = []) {
     if (!blocks.length) {
-      const quick = local(text);
+      let quick = local(text);
+      if (quick?.then) {
+        speech.think();
+        quick = await quick.catch((e) => { console.error(e); return null; });
+        if (waiting) return;
+        if (quick === DONE || (quick && !talk.open)) { past.push(text); if (quick !== DONE) speech.say(quick); else if (!speech.slow) speech.clear(); return; }
+      }
       if (quick) { past.push(text); back = 0; buddy.feel(FACES.proud, 4); talk.write(text, quick); return speech.say(quick, true); }
     }
     if (status === 'signed-out') return talk.signIn();
@@ -131,21 +204,21 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
       buddy.feel(FACES.sleepy, 8);
       return speech.say(line('tired'), true);
     }
-    if (prompt === text) past.push(text);
+    if (!blocks.length) past.push(text);
     back = 0; handed = blocks.length > 0;
     asked = text; raw = ''; run = null; waiting = true; face = null;
     if (buddy.state === 'sleep') buddy.wake(null);
     buddy.feel(THINKING, 120);
     speech.think();
-    try {
-      const id = await invoke('mind_send', { text: `${describe(buddy, new Date(), news())}\n${prompt}`, extras: blocks, model: settings.brain });
-      if (waiting) run = id;
-    } catch (e) { fail(String(e)); }
+    last = { text, prompt: `${describe(buddy, new Date(), news())}\n${prompt}`, blocks };
+    nudged = 0; retried = false;
+    ask();
   }
 
   listen('mind', ({ payload: p }) => {
     if (!waiting || (run !== null && p.run !== run)) return;
-    if (p.kind === 'error') return fail(p.text);
+    heardAt = Date.now();
+    if (p.kind === 'error') return problem(p.text);
     if (p.kind === 'limit') return;
     raw = p.kind === 'done' ? p.text || raw : raw + p.text;
     const reply = read(raw);

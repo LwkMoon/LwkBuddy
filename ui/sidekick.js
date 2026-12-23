@@ -78,7 +78,8 @@ export function createSidekick({ buddy, speech, talk, relayout, save, hands }) {
     if (r.type === 'failed') { buddy.feel(r.limit ? FACES.sleepy : FACES.worried, 8); announce(r.limit ? 'workLimit' : 'workFailed', { p }); }
     if (r.type === 'done') {
       if (hands().worked(r)) return; // Focus time. He'll tell you after.
-      if (r.long) attend();
+      // Quick jobs: he may run up to the notch and knock on it instead.
+      if (r.long) attend(); else if (buddy.visit(3)) return announce('workDone', { p, t: took(r.ms) }, r.message);
       buddy.feel(NOTE, 14);
       announce(r.long ? 'workLong' : 'workDone', { p, t: took(r.ms) }, r.message);
     }

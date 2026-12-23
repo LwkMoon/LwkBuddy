@@ -56,6 +56,7 @@ export class Buddy {
     this.mood = null;
     this.events = [];
     this.chatting = false;
+    this.attentive = false;    // his menu is open, so he stays where he is
     this.working = 0;          // Claude Code sessions he is watching right now
     this.asking = false;       // holding up a permission request
     this.nextTap = 4;
@@ -69,6 +70,10 @@ export class Buddy {
     this.danceUntil = 0;
     this.sky = {};             // what he wears for the weather: { umbrella, scarf, shades }
     this.hiding = null;        // { at } during hide and seek
+    this.sleuth = false;       // looking for what eats the disk, hat and all
+    this.listening = false;    // you are holding the key and talking
+    this.rest = null;          // when he gets tired of hanging from the notch
+    this.knocks = 0;           // times he still wants to knock on it
     this.breathing = null;     // when the breathing exercise started
     this.today = { pokes: 0, pets: 0, throws: 0 };
   }
@@ -124,6 +129,7 @@ export class Buddy {
 
   hit(c = this.cursor) {
     const dx = (c.x - this.x) / this.k, dy = (c.y - this.y) / this.k;
+    if (this.state === 'hang') return dy < 4 && dy > -TALL && Math.abs(dx) < 58;
     if (this.state === 'home') return dy < 2 && dy > -150 && Math.abs(dx) < mix(88, 8, -dy / 150);
     if (this.state === 'away') return dy < 4 && dy > -92 && Math.abs(dx) < 42;
     if (this.state === 'peek') return dy < 4 && dy > this.sink - TALL && Math.abs(dx) < 52;
@@ -177,6 +183,7 @@ export class Buddy {
     if (this.state === 'sleep') { this.wake('woken'); return; }
     if (this.state === 'home') { this.say('tentPoke'); this.feel({ lid: 0.05, wide: 0.5, mouth: 'o' }, 1.6); return; }
     if (this.state === 'dizzy') return;
+    if (this.state === 'hang') { this.swingV += this.pick([-1, 1]) * 3; this.say('hangPoke'); return; }
     if (this.pokes >= 6) {
       this.pokes = 0;
       this.say('annoyed');
@@ -216,13 +223,14 @@ export class Buddy {
     if (this.drive) this.setDrive(false);
     if (this.state === 'home') this.leaveHome(null);
     if (this.state === 'sleep') this.wake(null);
+    if (this.state === 'hang') this.letGo();
     if (this.state === 'walk' || this.state === 'peek') this.go('idle');
     this.goal = null; this.sink = 0;
   }
 
   /** Hide and seek: vanishes, and only the tip of his hood shows somewhere. */
   hide() {
-    if (this.state === 'held' || this.state === 'air' || this.asking || this.alert) return false;
+    if (['held', 'air', 'hang'].includes(this.state) || this.asking || this.alert) return false;
     this.settle();
     if (this.drive) this.setDrive(false);
     const w = this.monitor().work;
@@ -258,6 +266,61 @@ export class Buddy {
   /** Moving on the spot, so he needs smoother drawing than when he just sits. */
   get lively() { return this.dancing || this.breathing !== null; }
 
+  // ---- The notch at the top of the screen ----------------------------------
+
+  /** Where he would hang from it, or null when it is not showing here. */
+  hook() {
+    const n = this.world.notch;
+    if (!n || !this.monitorAt(n.x + n.w / 2, n.y + 2)) return null;
+    return { x: n.x + n.w / 2, y: n.y + n.h + 154 * this.k, n };
+  }
+
+  /** Runs over, jumps up and hangs upside down from it. `knocks` is how often he knocks when he gets there. */
+  visit(knocks = 0) {
+    const h = this.hook();
+    if (!h || h.n !== this.world.notch || this.monitorAt(h.x, h.y) !== this.monitor()) return false;
+    if (this.state === 'hang') { this.knocks = knocks; this.t = 0; return true; }
+    if (!['idle', 'walk', 'peek'].includes(this.state) || this.stay || this.guard || this.hiding || this.asking || this.alert || this.chatting || this.drive) return false;
+    this.sink = 0; this.emote = null; this.knocks = knocks;
+    this.goal = { x: h.x + this.range(-30, 30) * this.k, run: true, then: 'notch', floor: true };
+    this.go('walk');
+    return true;
+  }
+
+  leapUp() {
+    const h = this.hook();
+    if (!h) return;
+    const g = GRAVITY * this.k, up = Math.max(this.y - h.y, 1), time = Math.sqrt((2 * up) / g);
+    this.vx = (h.x - this.x) / time; this.vy = -g * time;
+    this.ground = null; this.shock = 0; this.spin = 0;
+    this.go('air');
+    this.reaching = true;
+    this.squash = 0.2;
+  }
+
+  letGo(line = null) {
+    this.go('air');
+    this.vx = 0; this.vy = 0; this.shock = 0; this.spin = 0; this.angle = 0; this.ground = null; this.knocks = 0;
+    if (line) this.say(line);
+  }
+
+  dangle(dt) {
+    const h = this.hook();
+    if (!h) return this.letGo('notchGone');
+    this.x = h.x; this.y = h.y;
+    this.swingV += (-this.swing * 22 - this.swingV * 1.1) * dt;
+    this.swing = clamp(this.swing + this.swingV * dt, -0.6, 0.6);
+    // It opens when your cursor goes there, and there is no room for him then.
+    const c = this.cursor, near = c.y < h.n.y + h.n.h + 4 && c.x > h.n.x - 40 * this.k && c.x < h.n.x + h.n.w + 40 * this.k;
+    this.crowded = near ? (this.crowded ?? 0) + dt : 0;
+    if (this.crowded > 0.25) return this.letGo('notchOpen');
+    if (this.knocks && this.t > 0.7) {
+      const beat = Math.floor((this.t - 0.7) / 0.42);
+      if (beat !== this.beat) { this.beat = beat; this.fx('knock'); this.knocks -= 1; if (!this.knocks) this.beat = null; }
+    }
+    if (this.t > this.rest && !this.knocks) this.letGo();
+  }
+
   /** Something needs your answer: stop whatever he is doing and hold it up. */
   holdUp(on) {
     this.asking = on;
@@ -271,6 +334,7 @@ export class Buddy {
     this.popIn();
     if (this.state === 'home') this.leaveHome(null);
     if (this.state === 'sleep') this.wake(null);
+    if (this.state === 'hang') this.letGo();
     if (this.state === 'walk' || this.state === 'peek') this.go('idle');
     this.goal = null; this.sink = 0; this.emote = null;
   }
@@ -292,6 +356,7 @@ export class Buddy {
     const free = [-1, 1].filter((s) => !this.monitorAt(s < 0 ? m.full.x - 5 : m.full.x + m.full.w + 5, probe));
     const near = this.x - w.x < w.w / 2 ? -1 : 1;
     this.side = free.includes(near) ? near : free[0] ?? near;
+    if (this.state === 'hang') this.letGo();
     this.goal = { x: this.side < 0 ? m.full.x - 80 * this.k : m.full.x + m.full.w + 80 * this.k, then: 'away', floor: true, out: true, brisk: true };
     if (this.state !== 'air') this.go('walk');
   }
@@ -332,6 +397,7 @@ export class Buddy {
   call(quietly = false) {
     if (this.state === 'held') return;
     this.popIn();
+    if (this.state === 'hang') this.letGo();
     this.napAsked = false; this.emote = null; this.sink = 0;
     if (this.drive) this.setDrive(false);
     const m = this.monitorAt(this.cursor.x, this.cursor.y) ?? this.monitor();
@@ -353,6 +419,7 @@ export class Buddy {
   goHome() {
     if (this.state === 'held') return;
     this.popIn();
+    if (this.state === 'hang') this.letGo();
     if (this.drive) this.setDrive(false);
     this.napAsked = false; this.emote = null; this.sink = 0;
     const w = this.monitor().work;
@@ -368,6 +435,7 @@ export class Buddy {
   }
 
   nap(asked) {
+    if (this.state === 'hang') { this.letGo(); this.tired = { asked }; return; }
     if (this.state === 'held' || this.state === 'air') return;
     this.popIn();
     if (this.drive) this.setDrive(false);
@@ -392,6 +460,7 @@ export class Buddy {
     this.goal = null; this.sink = 0;
     this.events.push({ type: 'drive', on });
     if (on) {
+      if (this.state === 'hang') this.letGo();
       if (this.state !== 'air' && this.state !== 'held') this.go('drive');
       this.say('drive');
     } else if (this.state === 'drive') this.go('idle');
@@ -439,6 +508,9 @@ export class Buddy {
     this.shock = 0;
     this.go(this.goal ? 'walk' : 'idle');
     this.wait = this.range(3, 7);
+    const tired = this.tired;
+    this.tired = null;
+    if (tired) this.nap(tired.asked);
   }
 
   fly(dt) {
@@ -464,6 +536,15 @@ export class Buddy {
       if (this.y === m.full.y + TALL * k) this.vy = 0;
     }
     this.angle += this.spin * dt;
+    if (this.reaching && this.vy >= 0) {
+      this.reaching = false;
+      const h = this.hook();
+      if (h && Math.hypot(h.x - this.x, h.y - this.y) < 60 * k) {
+        this.go('hang'); this.rest = this.range(14, 34); this.swing = clamp(this.vx / k / 900, -0.4, 0.4); this.swingV = 0; this.beat = null; this.crowded = 0;
+        if (!this.knocks) this.say('hang', false);
+        return;
+      }
+    }
 
     if (this.vy > 0) {
       if (this.passUntil != null && this.y > this.passUntil + 4 * k) this.passUntil = null;
@@ -524,6 +605,7 @@ export class Buddy {
       this.wait = this.range(5, 12);
       if (then === 'home') { this.go('home'); this.fx('poof'); }
       else if (then === 'away') { this.x = clamp(this.x, w.x + 54 * k, w.x + w.w - 54 * k); this.go('away'); }
+      else if (then === 'notch') this.leapUp();
       else if (then === 'card') this.events.push({ type: 'card' });
       else if (then === 'arrived' && !this.alert) this.feel({ lid: 0.05, mouth: 'cat', lookY: -0.6 }, 2);
       return;
@@ -569,6 +651,7 @@ export class Buddy {
       this.danceUntil = this.clock + this.range(4, 8);
       return;
     }
+    if (this.world.notch && !this.stay && !this.guard && this.random() < 0.14 && this.visit()) return;
     const roll = this.random();
     if (this.stay || this.guard || roll < 0.34) {
       this.feel(this.pick([
@@ -665,6 +748,7 @@ export class Buddy {
         break;
       }
       case 'air': this.fly(dt); break;
+      case 'hang': this.dangle(dt); break;
       case 'walk': this.walk(dt); break;
       case 'drive': this.driveStep(dt); break;
       case 'dizzy': if (this.t > 3.2) { this.go('idle'); this.wait = 4; this.say('undizzy', false); } break;
@@ -687,7 +771,7 @@ export class Buddy {
         break;
       case 'idle':
         this.wait -= dt;
-        if (this.chatting || this.asking || this.alert || this.lively || this.hungry || this.clock < this.fullAt) break;
+        if (this.chatting || this.attentive || this.listening || this.sleuth || this.asking || this.alert || this.lively || this.hungry || this.clock < this.fullAt) break;
         if (this.working && !this.emote && (this.nextTap -= dt) <= 0) {
           this.nextTap = this.range(9, 20);
           this.tapUntil = this.clock + this.range(1.6, 2.6);
@@ -709,7 +793,7 @@ export class Buddy {
     const pitching = this.tent > 0.001 && this.tent < 0.99;
     if (this.press || pitching || this.tapping) return 0;
     if (this.state === 'sleep' || this.state === 'home' || this.state === 'away') return 2;
-    return this.state === 'idle' || (this.state === 'drive' && !this.vx) ? 1 : 0;
+    return this.state === 'idle' || this.state === 'hang' || (this.state === 'drive' && !this.vx) ? 1 : 0;
   }
 
   animate(dt) {
@@ -755,6 +839,13 @@ export class Buddy {
         rate = 22;
         break;
       }
+      case 'hang': {
+        // Upside down, like a bat. His feet hold on and everything else follows.
+        Object.assign(want, { pivot: -75, rot: Math.PI + this.swing * 0.35 + Math.sin(this.clock * 1.4) * 0.03, lid: 0.3, mouth: 'cat', lhx: -34, rhx: 34, lhy: -30, rhy: -30, tip: 5 + this.swing * 10, sway: this.swing * 8 });
+        want.lookX = -want.lookX; want.lookY = -want.lookY; want.turn = -want.turn; // the world is the other way around
+        if (this.knocks && this.t > 0.3) { const hit = Math.abs(Math.sin(((this.t - 0.7) / 0.42) * Math.PI)); Object.assign(want, { rhx: 40, rhy: -4 - hit * 20, lid: 0.12, mouth: 'o' }); rate = 26; }
+        break;
+      }
       case 'dizzy':
         Object.assign(want, { eyes: 'dizzy', mouth: 'wobble', tilt: Math.sin(this.clock * 5) * 0.14, headX: Math.sin(this.clock * 5) * 3 });
         mood = 'dizzy';
@@ -781,6 +872,11 @@ export class Buddy {
     }
 
     if (this.trip) want.bag = 1;
+    if (this.sleuth && !['sleep', 'home', 'held', 'air', 'away'].includes(this.state)) {
+      want.sleuth = 1; want.hat = 0;
+      const sweep = Math.sin(this.clock * 1.5);
+      if (this.state === 'idle') Object.assign(want, { rhx: 40 + sweep * 9, rhy: -30 - Math.abs(sweep) * 12, lookX: 0.5 + sweep * 0.5, lookY: 0.7, turn: 0.2 + sweep * 0.3, lid: 0.3, mouth: 'flat' });
+    }
     const free = this.state === 'idle' && !this.asking && !this.tapping;
     if (this.guard && free) Object.assign(want, { sword: 1, rhx: 38, rhy: -36, lid: Math.max(want.lid, 0.22), mouth: 'flat' });
     if (this.timing && free) {
@@ -812,8 +908,9 @@ export class Buddy {
     }
 
     if (this.emote && this.clock >= this.emote.until) this.emote = null;
+    if (this.listening) { Object.assign(want, { lid: 0.02, wide: 0.35, mouth: 'smile', tilt: 0.13, rhx: 47, rhy: -58, lhx: -16, lhy: -26, umbrella: 0, phones: 0, sleuth: 0 }); if (this.state === 'hang') want.rhy = -40; }
     if (this.emote?.pose.prop && free) { want.sword = 0; want.watch = 0; want.umbrella = 0; }
-    if (this.emote && !['held', 'air', 'walk'].includes(this.state)) {
+    if (this.emote && !this.listening && !['held', 'air', 'walk', 'hang'].includes(this.state)) {
       Object.assign(want, this.emote.pose);
       mood = this.emote.mood ?? mood;
     }

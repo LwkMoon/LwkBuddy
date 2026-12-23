@@ -1,7 +1,7 @@
 // Draws him. Everything is vector and driven by a pose, so any two poses blend smoothly.
 // Units: 0,0 is the ground under his feet, y goes down, he is about 150 units tall sitting.
 
-import { drawEars, drawPattern, drawScarf, drawUmbrella, drawWorn, earShapes } from './extras.js';
+import { drawEars, drawPattern, drawScarf, drawUmbrella, drawWorn, earShapes, drawLens } from './extras.js';
 
 const TAU = Math.PI * 2;
 const mix = (a, b, t) => a + (b - a) * t;
@@ -83,7 +83,7 @@ export const REST = {
   lid: 0.27, wide: 0, blush: 0.55,
   lhx: -31, lhy: -26, rhx: 31, rhy: -26,
   glow: 0.55, hat: 0, hammer: 0, bag: 0, sword: 0, watch: 0, dial: 0,
-  phones: 0, shades: 0, scarf: 0, umbrella: 0,
+  phones: 0, shades: 0, scarf: 0, umbrella: 0, sleuth: 0,
   eyes: 'open', mouth: 'smile', prop: '',
 };
 
@@ -729,6 +729,7 @@ export function drawBuddy(ctx, p, outfit = 'moon', tint = null) {
   arms(true);
   if (p.hammer > 0) { ctx.save(); ctx.translate(0, lift); drawHammer(ctx, p, theme); ctx.restore(); }
   if (p.sword > 0 || p.watch > 0) { ctx.save(); ctx.translate(0, lift); drawTools(ctx, p, theme); ctx.restore(); }
+  if (p.sleuth > 0) { ctx.save(); ctx.translate(0, lift); drawLens(ctx, p, theme); ctx.restore(); }
   if (p.umbrella > 0) { ctx.save(); ctx.translate(0, lift); drawUmbrella(ctx, p, theme); ctx.restore(); }
   if (p.prop) {
     ctx.save(); ctx.translate(0, lift);

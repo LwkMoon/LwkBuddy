@@ -18,6 +18,10 @@ export const chaos = (seed) => test(`20 chaotic minutes stay on screen and never
     if (r() < 0.0002 && !b.alert) b.ring({ prop: 'note' });
     if (r() < 0.0002) b.eat(2);
     if (r() < 0.0004) b.hide(); else if (r() < 0.0002) b.breathe(); else if (r() < 0.0004) b.dance(5);
+    if (r() < 0.0005) d.notch = d.notch ? null : { x: 588, y: 0, w: 190, h: 32 };
+    if (r() < 0.002) b.visit(r() < 0.5 ? 3 : 0);
+    if (r() < 0.0004) b.sleuth = !b.sleuth;
+    if (r() < (b.listening ? 0.02 : 0.0003)) b.listening = !b.listening;
     if (r() < 0.0005) b.music = !b.music;
     if (r() < 0.0005) b.sky = { umbrella: r() < 0.5, scarf: r() < 0.5, shades: r() < 0.5 };
     if (b.alert && r() < 0.01) b.alert = false;
@@ -38,5 +42,5 @@ export const chaos = (seed) => test(`20 chaotic minutes stay on screen and never
       assert.ok(bad < (b.goal?.out ? 400 : 60), `stuck off screen at ${b.x},${b.y} in ${b.state}`);
     }
   });
-  for (const s of ['idle', 'walk', 'air', 'held', 'peek', 'sleep', 'home', 'drive', 'away']) assert.ok(seen.has(s), `never saw ${s}`);
+  for (const s of ['idle', 'walk', 'air', 'held', 'peek', 'sleep', 'home', 'drive', 'away', 'hang']) assert.ok(seen.has(s), `never saw ${s}`);
 });

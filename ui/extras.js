@@ -80,7 +80,7 @@ export function drawWorn(ctx, p, theme, opening) {
     ctx.strokeStyle = theme.trim; ctx.lineWidth = 8; ctx.stroke(opening);
     ctx.strokeStyle = 'rgba(160,178,205,.55)'; ctx.lineWidth = 6; ctx.setLineDash([0.1, 9]); ctx.stroke(opening); ctx.setLineDash([]);
   }
-  if (theme.crown && p.hat < 0.4) {
+  if (theme.crown && p.hat < 0.4 && p.sleuth < 0.4) {
     ctx.save();
     ctx.translate(-2 + p.turn * 5 + p.tip * 0.5, -58); ctx.rotate(-0.1 + p.turn * 0.05);
     const c = new Path2D();
@@ -105,7 +105,27 @@ export function drawWorn(ctx, p, theme, opening) {
     }
     ctx.restore();
   }
-  if (p.phones > 0.02) {
+  if (p.sleuth > 0.02) {
+    // A detective's cap: a peak in front, one at the back, and the flaps tied up on top.
+    ctx.save();
+    ctx.translate(p.turn * 5 + p.tip * 0.3, -40 + (1 - p.sleuth) * -40); ctx.rotate(-0.06 + p.turn * 0.05); ctx.globalAlpha = Math.min(1, p.sleuth * 1.6);
+    const cap = new Path2D(), front = new Path2D(), behind = new Path2D(), flap = new Path2D();
+    cap.moveTo(-36, 4); cap.bezierCurveTo(-38, -24, -20, -35, 0, -35); cap.bezierCurveTo(20, -35, 38, -24, 36, 4); cap.quadraticCurveTo(0, 10, -36, 4); cap.closePath();
+    front.moveTo(-31, 2); front.quadraticCurveTo(0, 20, 31, 2); front.quadraticCurveTo(28, 15, 0, 17); front.quadraticCurveTo(-28, 15, -31, 2); front.closePath();
+    behind.moveTo(30, -4); behind.quadraticCurveTo(50, -2, 52, 9); behind.quadraticCurveTo(42, 11, 30, 6); behind.closePath();
+    flap.moveTo(-25, -10); flap.quadraticCurveTo(-24, -34, 0, -37); flap.quadraticCurveTo(24, -34, 25, -10); flap.quadraticCurveTo(12, -22, 0, -23); flap.quadraticCurveTo(-12, -22, -25, -10); flap.closePath();
+    ctx.lineJoin = 'round'; ctx.strokeStyle = theme.outline; ctx.lineWidth = 4.5;
+    for (const part of [behind, cap, front]) ctx.stroke(part);
+    ctx.strokeStyle = '#4b3420'; ctx.lineWidth = 1.5;
+    ctx.fillStyle = '#9a7146'; ctx.fill(behind); ctx.stroke(behind);
+    ctx.fillStyle = gradient(ctx, -20, -36, 20, 8, ['#d3a873', '#b5844f', '#8f6337']); ctx.fill(cap); ctx.stroke(cap);
+    ctx.save(); ctx.clip(cap); ctx.strokeStyle = 'rgba(75,45,22,.35)'; ctx.lineWidth = 2;
+    ctx.beginPath(); for (let i = -48; i <= 48; i += 12) { ctx.moveTo(i, -40); ctx.lineTo(i + 10, 14); ctx.moveTo(-48, i * 0.6 - 10); ctx.lineTo(48, i * 0.6 - 14); } ctx.stroke(); ctx.restore();
+    ctx.fillStyle = '#c0915b'; ctx.fill(flap); ctx.stroke(flap); ctx.fillStyle = '#a5774a'; ctx.fill(front); ctx.stroke(front);
+    ctx.fillStyle = '#7f3f3a'; for (const s of [-1, 1]) { const bow = new Path2D(); bow.moveTo(0, -36); bow.quadraticCurveTo(s * 11, -47, s * 13, -37); bow.quadraticCurveTo(s * 10, -30, 0, -36); bow.closePath(); ctx.fill(bow); ctx.stroke(bow); }
+    ctx.restore();
+  }
+  if (p.phones > 0.02 && p.sleuth < 0.4) {
     ctx.save();
     ctx.translate(p.turn * 4, (1 - p.phones) * -34); ctx.globalAlpha = Math.min(1, p.phones * 1.6);
     const wide = theme.ears ? 53 : 54, band = new Path2D();
@@ -123,6 +143,22 @@ export function drawWorn(ctx, p, theme, opening) {
     }
     ctx.restore();
   }
+}
+
+/** The magnifying glass that goes with the cap, in body space. */
+export function drawLens(ctx, p, theme) {
+  if (p.sleuth < 0.02) return;
+  ctx.save();
+  ctx.translate(p.rhx, p.rhy); ctx.rotate(0.25); ctx.scale(p.sleuth, p.sleuth);
+  ctx.lineCap = 'round';
+  for (const [w, c] of [[9, theme.outline], [6.5, '#4b3420'], [4.5, '#a5774a']]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(0, 5); ctx.lineTo(0, -14); ctx.stroke(); }
+  const ring = ellipse(0, -29, 14.5, 14.5);
+  ctx.strokeStyle = theme.outline; ctx.lineWidth = 8; ctx.stroke(ring);
+  ctx.fillStyle = 'rgba(205,238,255,.5)'; ctx.fill(ring);
+  ctx.strokeStyle = '#6b4a12'; ctx.lineWidth = 5; ctx.stroke(ring); ctx.strokeStyle = '#ffc53d'; ctx.lineWidth = 3; ctx.stroke(ring);
+  ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(0, -29, 9, 3.4, 4.5); ctx.stroke();
+  ctx.fillStyle = theme.skin[0]; ctx.strokeStyle = theme.line; ctx.lineWidth = 1.3; ctx.fill(ellipse(0, 1, 7, 5)); ctx.stroke(ellipse(0, 1, 7, 5));
+  ctx.restore();
 }
 
 /** A knitted scarf, in body space. */

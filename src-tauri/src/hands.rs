@@ -33,7 +33,7 @@ use windows_sys::Win32::{
 
 // ---- His own small files -----------------------------------------------------
 
-const STORES: [&str; 5] = ["reminders", "pockets", "days", "life", "diary"];
+const STORES: [&str; 6] = ["reminders", "pockets", "days", "life", "diary", "songs"];
 
 fn store(name: &str) -> Option<PathBuf> {
     STORES.contains(&name).then(|| folder().map(|f| f.join(format!("{name}.json"))))?
@@ -213,6 +213,35 @@ pub fn crop(glass: State<Glass>, x: i32, y: i32, w: i32, h: i32) -> Result<Respo
         }
     }
     Ok(Response::new(out))
+}
+
+/// Puts the whole still on the clipboard, ready to paste. Returns its size for `crop`.
+#[tauri::command(async)]
+pub fn snap_copy(glass: State<Glass>) -> Option<(i32, i32)> {
+    let held = glass.0.lock().unwrap();
+    let p = held.as_ref()?;
+    let head = size_of::<BITMAPINFOHEADER>();
+    let row = (p.w * 4) as usize;
+    unsafe {
+        let info = BITMAPINFOHEADER { biSize: head as u32, biWidth: p.w, biHeight: p.h, biPlanes: 1, biBitCount: 32, biSizeImage: p.bgra.len() as u32, ..std::mem::zeroed() };
+        with_clipboard(|| {
+            let handle = GlobalAlloc(GMEM_MOVEABLE, head + p.bgra.len());
+            let to = GlobalLock(handle) as *mut u8;
+            if to.is_null() {
+                return None;
+            }
+            std::ptr::copy_nonoverlapping(&info as *const _ as *const u8, to, head);
+            // Pictures on the clipboard are stored bottom row first.
+            for (i, line) in p.bgra.chunks_exact(row).rev().enumerate() {
+                std::ptr::copy_nonoverlapping(line.as_ptr(), to.add(head + i * row), row);
+            }
+            GlobalUnlock(handle);
+            EmptyClipboard();
+            SetClipboardData(8, handle); // CF_DIB
+            Some(())
+        });
+    }
+    Some((p.w, p.h))
 }
 
 #[tauri::command]
