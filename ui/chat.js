@@ -19,12 +19,12 @@ export const FACES = {
 export const THINKING = { lookX: 0.6, lookY: -1, lid: 0.12, mouth: 'flat', lhx: -16, lhy: -52, tilt: 0.08 };
 
 const ACTIONS = new Set(['nap', 'home', 'come', 'hop', 'stay', 'wander', 'hearts', 'star', 'hide', 'breathe', 'dance', ...WARDROBE.map((w) => w.id).filter((id) => id !== 'stars'), 'starry']);
-const KINDS = ['mood', 'do', 'remember', 'remind', 'trip', 'focus', 'pc'];
-const TAG = /\[(mood|do|remember|remind|trip|focus|pc)\s*:?\s+([^\]]*)\]/gi;
+const KINDS = ['mood', 'do', 'remember', 'remind', 'trip', 'focus', 'pc', 'show'];
+const TAG = /\[(mood|do|remember|remind|trip|focus|pc|show)\s*:?\s+([^\]]*)\]/gi;
 
 /** Reads a reply, finished or still arriving. */
 export function read(raw) {
-  let mood = null, action = null, trip = null, focus = 0, pc = null;
+  let mood = null, action = null, trip = null, focus = 0, pc = null, show = null;
   const facts = [], reminders = [];
   let text = raw.replace(TAG, (_, kind, value) => {
     const v = value.trim(), word = v.toLowerCase(), k = kind.toLowerCase();
@@ -34,13 +34,14 @@ export function read(raw) {
     if (k === 'remind' && v && reminders.length < 3) reminders.push(v);
     if (k === 'trip' && v.length > 3) trip ??= v;
     if (k === 'pc' && v) pc ??= v.slice(0, 120);
+    if (k === 'show' && v) show ??= v.slice(0, 400);
     if (k === 'focus') focus = parseInt(v, 10) || 0;
     return '';
   });
   // A tag that has only half arrived must not flash up on screen.
   text = text.replace(/\[([a-z]*)(\s*:?\s[^\]]*)?$/i, (all, k, rest) => (KINDS.some((x) => (rest ? x === k.toLowerCase() : x.startsWith(k.toLowerCase()))) ? '' : all));
   text = text.replace(/\s*\u2014\s*/g, ', ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-  return { text, mood, action, facts, reminders, trip, focus, pc };
+  return { text, mood, action, facts, reminders, trip, focus, pc, show };
 }
 
 /** What went wrong, in his words. */

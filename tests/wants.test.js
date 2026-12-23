@@ -89,3 +89,12 @@ test('spoken numbers and homework', () => {
   assert.deepEqual([e.type, e.kind, e.words], ['find', 'document', ['biology', 'essay']]);
   assert.equal(want('write a letter to my teacher'), null);
 });
+
+test('a book is something on this pc first', () => {
+  const w = want('find my book the reason we give');
+  assert.equal(w.type, 'find');
+  assert.equal(w.kind, 'book');
+  assert.ok(w.exts.includes('pdf') && w.exts.includes('epub'));
+  for (const t of ['find my book the reason we give', 'find the reason we give book pdf', 'find my book pdf it is some where book name is the reason we give',
+    'find a book called the reason we give', 'find my book somewhere on my pc, the title is the reason we give']) assert.deepEqual(want(t).words, ['reason', 'give'], t);
+});

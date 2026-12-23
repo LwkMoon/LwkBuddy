@@ -1,7 +1,27 @@
+<div align="center">
+
+<img src="docs/lwk.gif" width="240" alt="Lwk dancing">
+
 # LwkBuddy
 
-A tiny lowkey companion that lives on your Windows desktop. He walks on the taskbar, sits on your
-windows, peeks from behind them, naps when you leave, and pretends not to care.
+**A tiny lowkey companion that lives on your Windows desktop.**
+
+He walks on the taskbar, sits on your windows, peeks from behind them, naps when you leave,
+and pretends not to care. Talk to him by voice or text. He thinks with your own Claude Code.
+
+<img src="docs/chat.png" width="380" alt="Chatting with him"> <img src="docs/menu.png" width="380" alt="His menu">
+
+</div>
+
+## Get him
+
+1. Download `LwkBuddy-Setup.exe` from the [latest release](https://github.com/LwkMoon/LwkBuddy/releases/latest) and open it. No admin rights needed.
+2. To chat, you need [Claude Code](https://claude.com/claude-code) on the same PC, signed in with your own account. Without it he still
+   walks around, plays, keeps reminders, finds files and handles your music.
+3. Right click him, open **Habits and settings**, and pick **Sharper ears** if you want to talk out loud.
+
+Windows 10 or 11, 64-bit. The file is not signed, so Windows may warn about an unknown publisher the first time. You can also [build him yourself](#build-and-test).
+Uninstall him from Windows' list of apps.
 
 ## Controls
 
@@ -11,13 +31,17 @@ windows, peeks from behind them, naps when you leave, and pretends not to care.
 | Rub the cursor over him | Pets him |
 | Drag, then let go | Carries or throws him |
 | Right click him | His menu: music, games, outfits, his room, clips, settings |
-| Hold Ctrl+Alt+V | Listens while you talk. Let go and he answers in text. He never speaks out loud |
-| Ctrl+Alt+T, or double click him | Opens the chat box. Enter sends, Up recalls, Esc closes. Poke him to interrupt |
+| Hold the right Ctrl key | Listens while you talk. Let go and he answers in text. He never speaks out loud |
+| Press and hold him, without moving | The same, with just the mouse |
+| Tap the right Ctrl key twice, or double click him | Opens the chat box. Enter sends, Up recalls, Esc closes, the microphone listens until you stop talking. Poke him to interrupt |
 | Ctrl+Alt+B | Calls him over |
 | Ctrl+Alt+H | Sends him home to his tent, or brings him out |
 | Ctrl+Alt+G | Hands you his magnifying glass: drag over part of the screen, then ask about it |
 | Ctrl+Alt+P | Puts your last copied text in his pocket |
 | Drop files on him | He eats them and tells you what is inside |
+
+The talk key can also be F8 or F9, or off: right click him, Habits and settings. Shortcuts such as right Ctrl+C keep
+working as always. Ctrl+Alt+T and holding Ctrl+Alt+V do the same two things.
 
 While driving: arrow keys or WASD to move, up to jump, down to hop off a window, Esc to stop.
 
@@ -25,12 +49,31 @@ While driving: arrow keys or WASD to move, up to jump, down to hop off a window,
 
 He thinks with the Claude Code already installed on this PC, under your own sign in, so chatting
 draws on your plan. He wakes it when you open the chat box, so answers come quickly, and lets it go after ten quiet minutes.
-In chat it gets no tools: he sees only what you hand him, and cannot change files. API keys are ignored on purpose.
+API keys are ignored on purpose.
+
+How much of your PC he may use is up to you. Right click him, **Habits and settings**, **PC**:
+
+| Setting | What he can do |
+|---|---|
+| Off (how he starts) | Sees only what you hand him |
+| Look | Finds and reads your files. Changes nothing and has no web access while doing it |
+| Ask | Reads, writes, runs commands and uses the web. Shows you a card with Allow and Deny before he changes something |
+| Full | All of that without asking. A misheard sentence or a nasty file could make him do something you did not want, so pick it knowingly |
+
+His file tools always stay out of places that hold keys and passwords, such as `.env` files, `.ssh` and saved browser logins. With Full access that is a
+habit and not a wall, because commands can reach anything you can. Bigger jobs use more of your plan than chatting.
 
 He stops after 100 messages a day. Change `dailyLimit` in `settings.json` to move that.
 
 Everything he keeps is plain text in `~/.lwkbuddy`, yours to read, edit or delete:
 `memory.md` is what he remembers about you, `chat.jsonl` is what you have said to each other.
+
+## His ears
+
+Out of the box he listens with the speech engine inside Windows, which is old and struggles with accents. **Sharper ears** in his settings fetches
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a small English model, about 70 MB, from their official pages and checks both files
+before using them. It runs on your PC, only while you talk to him, and takes about two seconds per sentence on a ten year old laptop. Delete the
+`ears` folder in `~/.lwkbuddy` to go back.
 
 ## His day job
 
@@ -92,31 +135,38 @@ Plain requests like the ones above are understood on this PC and use none of you
 ## Privacy
 
 He hides during fullscreen games and videos. He reads window positions, the cursor, and how long the PC
-has been idle. He never records your typing. These read more, and only when you use them:
+has been idle. He never records your typing: for
+the talk key he only asks Windows whether that one key is down, and whether another key joined in while it is. These read more, and only when you use them:
 
 - The magnifying glass takes one picture and sends only the part you pick.
 - Focus time checks the front window's title against your distractions list, on this PC, without keeping it.
 - Dreams send the latest chats and what he remembers to your own Claude, the same as chatting does.
-- The microphone is on only while you hold Ctrl+Alt+V. The sound stays in memory, Windows' own offline speech engine turns it into
-  words on this PC, and then it is gone. Only the words go to your Claude, and only if he can't handle the request himself.
+- The microphone is on only while you hold the talk key or him, or after you click the microphone in the chat box, until you stop talking.
+  The sound stays in memory, gets turned into words on this PC, and then it is gone. Only the words go to your Claude, and only if he can't handle the request himself.
+- His access to your PC is off until you switch it on. What he reads then goes to your own Claude, the same as chatting does.
 - Songs: the title and artist, from the Windows media controls. Counts are kept in `~/.lwkbuddy/songs.json`. Switch it off in Habits.
 - The disk detective and the file search read names, sizes and dates, never what is inside.
 - The weather comes from open-meteo.com, which gets the city you typed, then its position rounded to about 10 km.
 - Dancing reads one number, how loud the PC is right now. The sound itself is never read. Switch it off in Habits.
 - The day job receives project folders, permission requests and the last message of each Claude Code reply.
 
-## Giving him to a friend
-
-`sh build.sh setup` makes `dist/LwkBuddy-Setup.exe`, one file that installs him for the current user, without admin rights. He shows up in the
-Start menu, and in Windows' list of apps to uninstall him. Your friend needs Windows 10 or 11 and their own [Claude Code](https://claude.com/claude-code), signed in with
-their own account. Nothing of yours is inside the file. It is not signed, so Windows may warn about an unknown publisher the first time.
-
 ## Build and test
+
+You need [Rust](https://rustup.rs) with the MSVC build tools, and Git Bash. The tests want Node 22 or newer.
 
 ```
 sh build.sh
 node --test tests/*.test.js
 ```
 
+`sh build.sh setup` also makes `dist/LwkBuddy-Setup.exe`, one file that installs him for the current user. Nothing of yours is inside it.
+
 `tests/looks.html` shows every outfit and prop. `tests/playground.html` is a fake desktop for trying him in a normal browser. Serve the project
 folder with `python -m http.server` and open it from there.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) shows where everything is.
+
+## License
+
+[MIT](LICENSE). LwkBuddy is a fan project and is not made or endorsed by Anthropic. Sharper ears uses whisper.cpp and OpenAI's Whisper model, both MIT, downloaded
+from their own pages.

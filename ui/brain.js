@@ -705,14 +705,25 @@ export class Buddy {
     if (this.press) {
       this.press.trail.push({ ...s.cursor, t: this.clock });
       if (this.press.trail.length > 24) this.press.trail.shift();
-      const far = Math.hypot(s.cursor.x - this.press.x, s.cursor.y - this.press.y) > 6;
+      // A hand on a touchpad drifts while you talk, so holding him still allows for more.
+      const far = Math.hypot(s.cursor.x - this.press.x, s.cursor.y - this.press.y) > (this.press.ear ? 60 * this.k : 6);
       // Even a flick so quick that it is already over still counts as a throw.
-      if (this.state !== 'held' && this.state !== 'away' && far) this.grab();
+      if (this.state !== 'held' && this.state !== 'away' && far) {
+        if (this.press.ear) this.events.push({ type: 'ear', on: false, forget: true });
+        this.press.ear = false;
+        this.grab();
+      }
       // The first reading after a press can be from just before it, so "not down" only
       // means let go once the press has been seen, or the release itself was reported.
       if (s.down) this.press.seen = true;
+      // Holding him without moving means you want to tell him something.
+      if (s.down && !far && !this.press.ear && this.clock - this.press.at > 0.55 && !this.asking && !this.alert && !this.hiding && !this.listening
+        && ['idle', 'walk', 'sleep', 'home', 'peek', 'hang'].includes(this.state)) {
+        this.press.ear = true;
+        this.events.push({ type: 'ear', on: true });
+      }
       if (!s.down && (this.press.seen || this.press.up || this.clock - this.press.at > 0.4)) {
-        if (this.state === 'held') this.drop(); else this.poke();
+        if (this.press.ear) this.events.push({ type: 'ear', on: false }); else if (this.state === 'held') this.drop(); else this.poke();
         this.press = null;
       }
     } else if (this.state === 'held') this.drop();

@@ -5,15 +5,17 @@ mod ears;
 mod hands;
 mod home;
 mod hooks;
+mod key;
 mod mind;
 mod parse;
 mod pc;
+mod sharp;
 mod soul;
 mod tune;
 mod work;
 
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::Mutex, time::Duration};
+use std::{path::PathBuf, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Mutex}, time::Duration};
 use tauri::{
     menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder},
     tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
@@ -68,6 +70,14 @@ struct Shared {
     ghost: Mutex<Option<bool>>,
     /// The window you were using before he took the keyboard.
     before_focus: Mutex<isize>,
+    /// Out of the way for a game or a video.
+    away: AtomicBool,
+}
+
+impl Shared {
+    pub fn is_away(&self) -> bool {
+        self.away.load(Relaxed)
+    }
 }
 
 #[derive(Serialize)]
@@ -313,15 +323,16 @@ fn main() {
         .manage(ears::Ears::default())
         .invoke_handler(tauri::generate_handler![
             frame, world, ready, resize, take_focus, sync_menu, goodnight, load_settings, save_settings,
-            mind::mind_send, mind::mind_stop, mind::mind_reset, mind::mind_wake, mind::mind_status, mind::mind_sign_in, mind::mind_keep,
+            mind::mind_send, mind::mind_permit, mind::mind_stop, mind::mind_reset, mind::mind_wake, mind::mind_status, mind::mind_sign_in, mind::mind_keep,
             mind::mind_open_memory, mind::mind_past, work::work_watching, work::work_watch, work::work_answer,
             hands::store_load, hands::store_save, hands::taste, hands::bite, hands::snap, hands::crop, hands::snap_forget,
             hands::copies, hands::copied, hands::copy_back, hands::distraction, hands::ring, hands::project_state,
             hands::trip_start, hands::trip_stop, hands::postcard_keep, hands::postcard_list, hands::postcard_open,
             soul::dream, soul::memory_tidy, soul::scrapbook_open, soul::hear, soul::health,
-            soul::wakes_with_windows, soul::wake_with_windows, hands::snap_copy, ears::ears_level,
+            soul::wakes_with_windows, soul::wake_with_windows, hands::snap_copy, ears::ears_level, ears::ears_open, ears::ears_close,
+            sharp::ears_sharp, sharp::ears_get, key::talk_key,
             tune::tune_now, tune::tune_do, tune::volume, tune::volume_set,
-            pc::apps, pc::app_open, pc::site_open, pc::find_files, pc::found_open, pc::keep_picture,
+            pc::apps, pc::app_open, pc::site_open, pc::find_files, pc::found_open, pc::pc_show, pc::keep_picture,
             pc::disk_look, pc::disk_show, pc::disk_clean
         ])
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -338,9 +349,7 @@ fn main() {
                 return Ok(());
             }
             let _ = app.global_shortcut().on_shortcut(HOLD, |app, _, e| {
-                let down = e.state == ShortcutState::Pressed;
-                if down { ears::open(app) } else { ears::close() }
-                let _ = app.emit("hold", down);
+                if e.state == ShortcutState::Pressed { ears::open(app, false) } else { ears::close() }
             });
             for (keys, action) in HOTKEYS {
                 // Another program may already own a hotkey. The menu still works, so carry on.
@@ -368,6 +377,8 @@ fn main() {
             work::listen(handle.clone(), app.state::<work::Desk>().inner().clone());
             std::thread::spawn(work::keep_linked);
             std::thread::spawn(soul::keep_listening);
+            let keys = handle.clone();
+            std::thread::spawn(move || key::watch(keys));
             mind::rest_when_quiet(app.state::<mind::Mind>().inner().clone());
 
             // Step aside for fullscreen games and videos, come back afterwards.
@@ -379,6 +390,7 @@ fn main() {
                     let full = desktop::fullscreen_over(hwnd(&window));
                     if full != hidden {
                         hidden = full;
+                        window.state::<Shared>().away.store(full, Relaxed);
                         set_shown(&window, !full);
                     }
                 }

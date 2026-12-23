@@ -19,20 +19,36 @@ export const DONE = Symbol('done');
 /** The others are functions, because they are all made at the same time. */
 export function createSkills({ buddy, speech, talk, settings, effects, menu, soul, hands, sidekick, save }) {
   let taste = new Taste(null), names = null, namesAt = 0, tuneAt = 0, saidAt = 0, volume = null, asked = 0;
-  let files = [], found = '', scan = null, looking = false, filming = false, scene = 'dance', film_ = null;
+  let files = [], found = '', scan = null, looking = false, filming = false, scene = 'dance', film_ = null, sharp = '';
   const say = (text) => { speech.say(text, talk.open); speech.slow = true; };
   const face = (name, seconds = 5) => buddy.feel(FACES[name], seconds);
   const keep = () => invoke('store_save', { name: 'songs', value: taste.save() }).catch(console.error);
 
   const skills = {
-    async start() { taste = new Taste(await invoke('store_load', { name: 'songs' })); },
+    async start() {
+      invoke('talk_key', { key: settings.talkKey });
+      taste = new Taste(await invoke('store_load', { name: 'songs' }));
+      if (await invoke('ears_sharp')) sharp = 'on';
+    },
 
-    menu() { return { songs: settings.songs !== false }; },
+    menu() { return { songs: settings.songs !== false, key: settings.talkKey, sharp, access: settings.access }; },
 
-    chose(kind) {
+    /** Talking to him without the key: he works out for himself when you are done if `alone`. */
+    ear(alone = false) { invoke('ears_open', { alone }); },
+    unear(forget = false) { invoke('ears_close', { forget }); },
+
+    chose(kind, value) {
       if (kind === 'disk') investigate().then((t) => typeof t === 'string' && say(t));
       else if (kind === 'songs') { settings.songs = settings.songs === false; if (settings.songs === false) taste.now = null; }
-      else return false;
+      else if (kind === 'key') { settings.talkKey = value; invoke('talk_key', { key: value }); }
+      else if (kind === 'sharp') sharpen();
+      else if (kind === 'access') {
+        settings.access = value;
+        // Taking it away counts from this second, also when he is in the middle of something.
+        if (talk.waiting) talk.interrupt();
+        invoke('mind_reset');
+        say(line(`access_${value}`));
+      } else return false;
       save();
       return true;
     },
@@ -41,14 +57,20 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
     local(text) { const w = want(text); return w ? run(w) : null; },
 
     /** His brain asked for one of these. Only the harmless ones, in the same words you would use. */
-    async tagged({ pc }) {
-      const w = pc && want(pc);
+    async tagged({ pc, show }) {
+      if (show && !(await invoke('pc_show', { path: show }))) say(line('showLost'));
+      const w = pc && (want(pc) ?? (/^find /i.test(pc) ? want(`${pc} file`) : null));
       if (!w || !['open', 'tune', 'volume', 'shot', 'find', 'disk'].includes(w.type)) return;
       const said = await run({ ...w, site: null });
-      if (said === null) say(line('openLost', Math.random, { x: w.name ?? 'that' }));
+      if (w.type === 'find' && !files.length) say(line('foundNone', Math.random, { x: w.kind }));
+      else if (said === null) say(line('openLost', Math.random, { x: w.name ?? 'that' }));
     },
 
-    summary() { return settings.songs === false ? '' : taste.summary(); },
+    summary() {
+      // Only when he may read them anyway.
+      const seen = files.length && settings.access !== 'none' ? ` your last file search found: ${files.slice(0, 5).map((f) => `${f.folder}\\${f.name}`).join(' ; ')} (~ is their user folder).` : '';
+      return (settings.songs === false ? '' : taste.summary()) + seen;
+    },
 
     /** A few times a second. */
     async tick() {
@@ -203,7 +225,8 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
 
   async function find(w) {
     files = await invoke('find_files', { want: { words: w.words, exts: w.exts, from: w.from, to: w.to } }) ?? [];
-    if (!files.length) return line('foundNone', Math.random, { x: w.kind });
+    // With access to this PC his brain can look further than the names.
+    if (!files.length) return settings.access !== 'none' || w.kind === 'book' ? null : line('foundNone', Math.random, { x: w.kind });
     found = line(files.length === 1 ? 'foundOne' : 'found', Math.random, { x: String(files.length) });
     setTimeout(() => { if (talk.waiting) return; talk.end(); menu().open('found'); }, 900);
     return found;
@@ -277,9 +300,32 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
 
   // ---- Hold the key and talk ---------------------------------------------------
 
+  const mic = document.querySelector('#mic');
+  mic.addEventListener('pointerdown', (e) => e.preventDefault()); // the text box keeps the keyboard
+  mic.addEventListener('click', () => { if (buddy.listening) skills.unear(); else skills.ear(true); });
+
+  /** Fetches the better listening program. Until then the one inside Windows does it. */
+  async function sharpen() {
+    if (sharp) return;
+    const { free_gb: free } = await invoke('health') ?? {};
+    if (free < 0.4) return say(line('earsFull'));
+    sharp = '0%';
+    say(line('earsGet'));
+    try {
+      await invoke('ears_get');
+      sharp = 'on';
+      face('proud');
+      say(line('earsDone'));
+    } catch (e) { console.error(e); sharp = ''; say(line('earsFail')); }
+    save();
+    menu().refresh();
+  }
+  listen('ears', ({ payload }) => { if (sharp && sharp !== 'on' && sharp !== `${payload}%`) { sharp = `${payload}%`; menu().refresh(); } });
+
   const bars = document.querySelectorAll('#bars i');
   async function hear() {
-    if (buddy.listening || hands().looking || buddy.state === 'held' || sidekick().asking) return;
+    if (buddy.listening) return;
+    if (hands().looking || buddy.state === 'held' || sidekick().asking) return skills.unear(true);
     menu().close(true);
     if (talk.waiting) talk.interrupt();
     if (buddy.state === 'away') buddy.popIn();
@@ -288,7 +334,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
     if (buddy.state === 'walk' || buddy.state === 'peek') { buddy.goal = null; buddy.sink = 0; buddy.go('idle'); }
     buddy.listening = true;
     speech.listen();
-    if (!talk.signedOut) invoke('mind_wake', { model: settings.brain }).catch(console.error); // so the answer comes sooner
+    if (!talk.signedOut) invoke('mind_wake', { model: settings.brain, access: settings.access }).catch(console.error); // so the answer comes sooner
     const heights = [0, 0, 0, 0, 0];
     while (buddy.listening && speech.hearing) {
       heights.push(await invoke('ears_level') ?? 0); heights.shift();
@@ -301,6 +347,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
   listen('heard', ({ payload: { kind, text } }) => {
     if (!buddy.listening) return;
     buddy.listening = false;
+    if (kind === 'never') return speech.clear();
     if (kind === 'words') return talk.heard(text);
     if (!talk.open) face(kind === 'silence' ? 'neutral' : 'worried');
     speech.say(line({ silence: 'heardNothing', nomic: 'noMic' }[kind] ?? 'deaf'), talk.open);

@@ -33,6 +33,25 @@ test('ignores an edge hidden behind another window, and a maximised window', () 
   assert.equal(max.b.y, 728);
 });
 
+test('holding him still means listen, a drag still picks him up', () => {
+  const d = desk().run(2), { b } = d, ears = () => d.fx.filter((n) => n === 'ear').length;
+  d.cursor = { x: b.x, y: b.y - 60 }; d.run(0.1);
+  d.down = true; b.pointerDown(d.cursor); d.run(0.4);
+  assert.equal(ears(), 0);
+  d.run(0.4);
+  assert.equal(ears(), 1);
+  d.cursor = { x: d.cursor.x + 12, y: d.cursor.y }; d.run(0.2); // a shaky hand
+  assert.notEqual(b.state, 'held');
+  d.down = false; d.run(0.2);
+  assert.equal(ears(), 2);
+  assert.ok(!d.said.includes('poke'));
+  d.cursor = { x: b.x, y: b.y - 60 }; d.run(0.1);
+  d.down = true; b.pointerDown(d.cursor); d.run(0.8);
+  d.cursor = { x: d.cursor.x + 200, y: d.cursor.y - 100 }; d.run(0.1);
+  assert.equal(b.state, 'held');
+  assert.equal(ears(), 4);
+});
+
 test('a click is a poke, a drag picks him up', () => {
   const d = desk().run(2);
   d.cursor = { x: d.b.x, y: d.b.y - 60 }; d.run(DT);

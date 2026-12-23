@@ -5,9 +5,9 @@ const DAY = 86_400_000;
 const KINDS = {
   pdf: ['pdf'], word: ['docx', 'doc'], document: ['pdf', 'docx', 'doc', 'txt', 'md', 'odt', 'rtf'], spreadsheet: ['xlsx', 'xls', 'csv'], excel: ['xlsx', 'xls', 'csv'],
   presentation: ['pptx', 'ppt'], powerpoint: ['pptx', 'ppt'], picture: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'heic'], screenshot: ['png', 'jpg'],
-  video: ['mp4', 'mov', 'mkv', 'webm', 'avi'], recording: ['mp4', 'mkv', 'm4a', 'wav', 'mp3'], zip: ['zip', 'rar', '7z'], song: ['mp3', 'wav', 'flac', 'm4a'], file: [],
+  video: ['mp4', 'mov', 'mkv', 'webm', 'avi'], recording: ['mp4', 'mkv', 'm4a', 'wav', 'mp3'], zip: ['zip', 'rar', '7z'], book: ['pdf', 'epub', 'mobi', 'azw3'], song: ['mp3', 'wav', 'flac', 'm4a'], file: [],
 };
-const SAME = { doc: 'document', docs: 'document', docx: 'word', photo: 'picture', image: 'picture', pic: 'picture', slides: 'presentation', slideshow: 'presentation', ppt: 'presentation', sheet: 'spreadsheet', movie: 'video', clip: 'video', mp4: 'video', mp3: 'song', png: 'picture', jpg: 'picture' };
+const SAME = { doc: 'document', docs: 'document', docx: 'word', photo: 'picture', image: 'picture', pic: 'picture', slides: 'presentation', slideshow: 'presentation', ppt: 'presentation', sheet: 'spreadsheet', movie: 'video', clip: 'video', mp4: 'video', mp3: 'song', ebook: 'book', novel: 'book', png: 'picture', jpg: 'picture' };
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const DATE = new RegExp(`\\b(?:from |on |in |of )?(today|yesterday|(?:this|last|the past) (?:week|month|year)|(?:last |on )?(?:${DAYS.join('|')})|(\\d+|a|two|three|four|five|six) (day|week|month)s? ago)\\b`);
 const FILLER = /\b(?:the|that|this|my|a|an|me|i|for|file|files|called|named|with|about|from|on|in|of|we|you|made|saved|took|taken|downloaded|got|sent|had|was|is|it|some|one|all|please|pc|computer|laptop)\b/g;
@@ -60,7 +60,9 @@ function find(t, now) {
   let kind = null;
   rest = rest.replace(/\b[a-z0-9]+\b/g, (w) => {
     const one = SAME[w] ?? (KINDS[w] ? w : SAME[w.replace(/s$/, '')] ?? w.replace(/s$/, ''));
-    if (!KINDS[one] || kind) return w;
+    if (!KINDS[one]) return w;
+    // "my book pdf" says the same thing twice.
+    if (kind) return ['pdf', 'book'].includes(one) && ['pdf', 'book', 'document', 'file'].includes(kind) ? ' ' : w;
     kind = one;
     return ' ';
   });
@@ -68,6 +70,10 @@ function find(t, now) {
   if (!kind && /\b(?:essay|homework|assignment|report|resume|cv)s?\b/.test(rest)) kind = 'document';
   // "find a good restaurant" is a question for his brain, not a file.
   if (!kind) return null;
+  // "it's somewhere on my pc, the name is x": only x matters.
+  const title = rest.match(/\b(?:name|title)(?:'s| is|:) (.+)$/) ?? rest.match(/\b(?:called|named|titled) (.+)$/);
+  if (title) rest = title[1];
+  rest = rest.replace(/\bsome ?where\b/g, ' ');
   const words = rest.replace(FILLER, ' ').replace(/['"]/g, '').split(/\s+/).filter((w) => w.length > 1).slice(0, 5);
   // Windows calls these "Screenshot (12)" and so on.
   if (kind === 'screenshot') words.push('screenshot');

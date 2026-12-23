@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Test his behaviour
+        shell: bash
+        run: node --test tests/*.test.js
+      - name: Test the Windows side
+        working-directory: src-tauri
+        run: cargo test --release
+      - name: Build
+        shell: bash
+        run: sh build.sh setup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LwkBuddy-Setup
+          path: dist/LwkBuddy-Setup.exe

@@ -8,17 +8,19 @@ const { listen } = window.__TAURI__.event;
 
 const HINTS = ['say something...', 'what\'s up?', 'tell me things', 'i\'m listening. kind of.'];
 
-export function createTalk({ buddy, speech, settings, relayout, act, save, news, local, tagged, told }) {
+export function createTalk({ buddy, speech, settings, relayout, act, save, news, local, tagged, told, asking }) {
   const form = document.querySelector('#chat');
   const input = form.querySelector('input');
   const past = [];
   let back = 0, run = null, raw = '', asked = '', waiting = false, focused = false, idleSince = 0, usedAt = 0, face = null;
   let pending = null, handed = false; // a picture waiting for your question, and whether this turn came with one
   let status = 'unknown'; // ready, signed-out, missing
-  let heardAt = 0, nudged = 0, last = null, retried = false; // for when his brain is slow or stuck
+  let heardAt = 0, nudged = 0, last = null, retried = false, tool = false, touched = false; // for when his brain is slow or stuck
 
   const today = () => new Date().toLocaleDateString('en-CA');
   const stamp = () => `${today()} ${new Date().toTimeString().slice(0, 5)}`;
+
+  const brain = () => ({ model: settings.brain, access: settings.access });
 
   const talk = {
     open: false,
@@ -33,7 +35,8 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
       buddy.openChat();
       relayout();
       form.classList.add('on');
-      input.placeholder = shown?.hint ?? HINTS[Math.floor(Math.random() * HINTS.length)];
+      const spoken = settings.talkKey === 'rctrl' && Math.random() < 0.3 && 'or hold right ctrl and say it';
+      input.placeholder = shown?.hint ?? (spoken || HINTS[Math.floor(Math.random() * HINTS.length)]);
       // When you talk out loud, whatever you were typing in keeps the keyboard.
       if (!quietly) {
         await invoke('take_focus', { on: true });
@@ -41,12 +44,13 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
         focused = true;
       }
       // Waking up takes a while, so he starts before you finish typing.
-      if (status !== 'signed-out') invoke('mind_wake', { model: settings.brain }).catch(console.error);
+      if (status !== 'signed-out') invoke('mind_wake', brain()).catch(console.error);
       if (status !== 'ready') check();
     },
 
     end() {
       if (!talk.open) return;
+      if (buddy.listening) invoke('ears_close', { forget: true });
       if (waiting) talk.interrupt();
       talk.open = false; pending = null;
       buddy.chatting = false;
@@ -122,7 +126,7 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
         if (status === 'ready') {
           save();
           await invoke('mind_reset'); // so he notices
-          invoke('mind_wake', { model: settings.brain }).catch(console.error);
+          invoke('mind_wake', brain()).catch(console.error);
           buddy.feel(FACES.surprised, 4);
           return speech.say(line('signedIn'), talk.open);
         }
@@ -154,12 +158,13 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
 
   /** He never thinks forever: he says it is slow, and in the end he gives up. */
   function watch() {
+    if (asking()) heardAt = Date.now(); // he is waiting for you, not the other way round
     const quiet = (Date.now() - heardAt) / 1000;
-    if (!read(raw).text) {
+    if (!read(raw).text && !tool) {
       if (nudged < 1 && quiet > 10) { nudged = 1; speech.meanwhile(line('slowBrain')); }
       if (nudged < 2 && quiet > 40) { nudged = 2; speech.meanwhile(line('slowerBrain')); }
     }
-    if (quiet < 90) return;
+    if (quiet < (tool ? 300 : 90)) return;
     invoke('mind_reset');
     fail('stuck');
   }
@@ -181,9 +186,9 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
 
   async function ask() {
     const mine = last;
-    run = null; raw = ''; heardAt = Date.now();
+    run = null; raw = ''; tool = false; touched = false; heardAt = Date.now();
     try {
-      const id = await invoke('mind_send', { text: mine.prompt, extras: mine.blocks, model: settings.brain });
+      const id = await invoke('mind_send', { text: mine.prompt, extras: mine.blocks, ...brain() });
       if (waiting && mine === last) run = id; else if (!waiting) invoke('mind_stop');
     } catch (e) { if (waiting && mine === last) fail(String(e)); }
   }
@@ -220,6 +225,12 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     heardAt = Date.now();
     if (p.kind === 'error') return problem(p.text);
     if (p.kind === 'limit') return;
+    if (p.kind === 'step') {
+      const [, kind, x] = p.text.match(/^(\w+) ?(.*)$/s);
+      raw = ''; tool = true; touched = true;
+      return speech.meanwhile(line(`step_${kind}`, Math.random, { x: x || 'something' }));
+    }
+    tool = false;
     raw = p.kind === 'done' ? p.text || raw : raw + p.text;
     const reply = read(raw);
     if (reply.mood && reply.mood !== face) {
@@ -233,9 +244,9 @@ export function createTalk({ buddy, speech, settings, relayout, act, save, news,
     speech.stream(reply.text || line('brainFog'));
     speech.finish();
     if (buddy.emote) buddy.emote.until = buddy.clock + 5 + reply.text.length * 0.05;
-    invoke('mind_keep', { you: asked, him: reply.text, at: stamp(), day: today(), facts: handed ? [] : reply.facts }).catch(console.error);
+    invoke('mind_keep', { you: asked, him: reply.text, at: stamp(), day: today(), facts: handed || touched ? [] : reply.facts }).catch(console.error);
     // What is written inside a file or picture may not send him anywhere or become a memory.
-    if (!handed) tagged(reply);
+    if (!handed) tagged(touched ? { ...reply, trip: null } : reply);
     told();
     if (reply.action) setTimeout(() => act(reply.action), 500 + reply.text.length * 18);
   });

@@ -17,7 +17,8 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const SIZES = { small: 0.58, medium: 0.78, large: 1.05 };
-const CALM = { width: 240, above: 96 }, CHATTING = { width: 320, above: 226 };
+/** How wide his drawing is. */
+const WIDE = 240;
 
 const canvas = document.querySelector('canvas');
 const ctx = canvas.getContext('2d');
@@ -27,13 +28,11 @@ const form = document.querySelector('#chat');
 const buddy = new Buddy();
 const effects = new Effects();
 const settings = { outfit: 'moon', size: 'medium', stay: false, quiet: false, met: false, brain: 'sonnet', dailyLimit: 100, day: '', count: 0,
-  music: true, songs: true, mumble: false, city: null, diskTold: 0,
+  access: 'none', talkKey: 'rctrl', music: true, songs: true, mumble: false, city: null, diskTold: 0,
   copies: false, morning: '', evening: '',
   distractions: ['youtube', 'netflix', 'tiktok', 'instagram', 'facebook', 'x', 'twitter', 'reddit', 'twitch', 'prime video', 'disney+', 'steam'] };
 
-/** Room under his feet. Upside down on the notch his words go there too. */
-let below = 24;
-let scale = 1, width = CALM.width, height = 0, dpr = 0;
+let scale = 1, width = 0, height = 0, dpr = 0;
 const tint = [...OUTFITS.moon.glow];
 
 // ---- Speech ---------------------------------------------------------------
@@ -44,6 +43,7 @@ function react(event) {
   if (event.type === 'fx') effects.add(event.name);
   if (event.type === 'drive') invoke('take_focus', { on: event.on });
   if (event.type === 'interrupt') talk.interrupt();
+  if (event.type === 'ear') event.on ? skills.ear() : skills.unear(event.forget);
   if (event.type === 'dismiss') hands.dismiss();
   if (event.type === 'sign') hands.sign();
   if (event.type === 'card') hands.home();
@@ -58,7 +58,7 @@ function react(event) {
   }
 }
 
-function placeBubble(winY) {
+function placeBubble() {
   sidekick.card.style.visibility = sidekick.asking ? '' : 'hidden';
   bubble.style.visibility = sidekick.asking ? 'hidden' : '';
   const box = sidekick.asking ? sidekick.card : bubble;
@@ -71,20 +71,20 @@ function placeBubble(winY) {
     if (mid - half * dpr < m.x) by = (m.x - mid) / dpr + half;
     else if (mid + half * dpr > m.x + m.w) by = (m.x + m.w - mid) / dpr - half;
     // Whatever happens, never past the side of his own window, which would slice the box off.
-    const room = Math.max(0, width / 2 - half);
+    const room = spread ? Infinity : Math.max(0, SIDE - half);
     // Words lean away from his menu.
     if (menu.screen) by = -menu.side * Math.max(0, half - 58);
-    return Math.max(-room - lean, Math.min(room - lean, by));
+    return Math.max(-room, Math.min(room, by));
   };
   // The text box follows him even while he says nothing.
-  if (talk.open) form.style.marginLeft = `${nudge(131)}px`;
+  const under = buddy.state === 'hang';
+  if (talk.open) { form.style.marginLeft = `${nudge(131)}px`; form.style.setProperty('--drop', under ? '235px' : '19px'); }
   if (!speech.active && !sidekick.asking) return;
   const half = box.offsetWidth / 2 + 6, shift = nudge(half);
-  const highest = height + (winY - m.y) / dpr - box.offsetHeight - 4;
-  const under = buddy.state === 'hang';
+  const highest = (buddy.y - m.y) / dpr - box.offsetHeight - 4;
   box.classList.toggle('under', under);
-  box.style.top = under ? `${height - rise() - below + 10}px` : '';
-  box.style.bottom = under ? 'auto' : `${Math.min(rise() + below + top * scale + 6, highest)}px`;
+  box.style.top = under ? 'calc(var(--fy) + 10px)' : '';
+  box.style.bottom = under ? 'auto' : `calc(100% - var(--fy) + ${Math.min(top * scale + 6, highest)}px)`;
   box.style.marginLeft = `${shift}px`;
   box.style.setProperty('--tail', `${-Math.max(-half + 22, Math.min(half - 22, shift))}px`);
 }
@@ -102,64 +102,73 @@ function overWords(winX, winY) {
 
 // ---- Settings and menu ----------------------------------------------------
 
-/** Chatting, permission cards and work news need more space than small talk. */
-const roomy = () => talk.open || sidekick.asking || (speech.active && speech.slow);
+/**
+ * His feet stay on one spot inside his window, and the window has room for his words and his menu
+ * on every side of it. When it grows it only grows downwards: if its corner moved, Windows would
+ * show the old picture in the new place for a moment, and he would seem to jump.
+ */
+const SIDE = 380, UP = 660, PAD = 24;
+const feet = { x: 0, y: 0 };
+/** The screen his window covers while you pick a part of it. */
+let spread = null, spreading = false;
 
-/** The screen his window covers, while you pick part of it or his menu is open. */
-const cover = () => hands.looking || menu.screen;
-const shape = () => (cover() ? 'screen' : roomy() ? 'roomy' : 'calm') + (buddy.state === 'hang' ? ' hang' : '');
-let shaped = '';
-
-/** While you pick part of the screen his window covers all of it. This is how high he is standing. */
-function rise() {
-  const m = cover();
-  return m ? (m.y + m.h - buddy.y) / dpr - below : 0;
+/** How much window there is under his feet. */
+function low() {
+  const hang = buddy.state === 'hang' ? 240 : PAD;
+  if (!menu.screen) return hang;
+  const { work } = buddy.monitor();
+  return Math.round(Math.max(hang, Math.min(UP, (work.y + work.h - buddy.y) / window.devicePixelRatio)));
 }
+const shape = () => `${settings.size} ${low()}`;
+let shaped = '';
 
 function fit() {
   scale = SIZES[settings.size] ?? SIZES.medium;
   shaped = shape();
-  const hang = buddy.state === 'hang', room = shaped.startsWith('calm') ? CALM : CHATTING, screen = cover();
-  below = hang ? room.above + 14 : 24;
   dpr = window.devicePixelRatio;
-  const tall = Math.round(TALL * scale + below + (hang ? 6 : room.above));
-  width = screen ? screen.w / dpr : room.width;
-  height = screen ? screen.h / dpr : tall;
+  width = spread ? spread.w / dpr : SIDE * 2;
+  height = spread ? spread.h / dpr : UP + low();
   buddy.k = scale * dpr;
-  // He is drawn on a fixed-size canvas pinned to the bottom, so resizing never stretches him.
-  canvas.style.width = `${CALM.width}px`;
+  // He is drawn on a fixed-size canvas around his feet, so resizing never stretches him.
+  const tall = Math.round(TALL * scale + 96 + PAD);
+  canvas.style.width = `${WIDE}px`;
   canvas.style.height = `${tall}px`;
-  canvas.style.bottom = `${rise()}px`;
-  canvas.width = Math.round(CALM.width * dpr);
+  canvas.style.marginTop = `${PAD - tall}px`;
+  canvas.width = Math.round(WIDE * dpr);
   canvas.height = Math.round(tall * dpr);
   const theme = OUTFITS[settings.outfit], light = ['hoodie', 'frog', 'bee', 'ghost', 'snow'].includes(settings.outfit);
-  document.body.className = `${light ? 'paper' : ''}${talk.open ? ' chat' : ''}`;
+  document.body.classList.toggle('paper', light);
+  document.body.classList.toggle('chat', talk.open);
   document.body.style.setProperty('--edge', light ? theme.cloth[2] : `rgba(${theme.glow}, .62)`);
   const at = corner();
+  menu.place();
   draw(0.001);
-  invoke('resize', { x: at.x, y: at.y, w: Math.round(width * dpr), h: Math.round(height * dpr) });
+  return invoke('resize', { x: at.x, y: at.y, w: Math.round(width * dpr), h: Math.round(height * dpr) });
 }
 
-/**
- * Where his window goes so that his feet land on buddy.x, buddy.y. While he talks near the side
- * of the screen the window slides inward to make room for the words, and he leans the other way.
- */
-let lean = 0;
+/** Where his window goes so that his feet land on buddy.x, buddy.y. */
 function corner() {
-  const middle = Math.round(buddy.x - (width / 2) * dpr);
-  let x = middle;
-  const screen = cover();
-  if (screen) x = screen.x;
-  else if ((speech.active || talk.open || sidekick.asking) && buddy.state !== 'held' && buddy.state !== 'air') {
-    const m = buddy.monitor().full;
-    x = Math.round(Math.max(m.x, Math.min(m.x + m.w - width * dpr, middle)));
+  const at = spread ? { x: spread.x, y: spread.y } : { x: Math.round(buddy.x - SIDE * dpr), y: Math.round(buddy.y - UP * dpr) };
+  const x = spread ? (buddy.x - at.x) / dpr : SIDE, y = spread ? (buddy.y - at.y) / dpr : UP;
+  if (x !== feet.x || y !== feet.y) {
+    Object.assign(feet, { x, y });
+    document.body.style.setProperty('--fx', `${x}px`);
+    document.body.style.setProperty('--fy', `${y}px`);
   }
-  const next = (middle - x) / dpr;
-  if (next !== lean) {
-    lean = next;
-    document.body.style.setProperty('--lean', `${lean}px`);
-  }
-  return { x, y: screen ? screen.y : Math.round(buddy.y - (height - below) * dpr) };
+  return at;
+}
+
+/** Covering the whole screen does move the corner, so nothing is drawn while that happens. */
+async function unfold() {
+  spreading = true;
+  document.body.classList.add('blink');
+  await nextFrame(); await nextFrame();
+  spread = hands.looking;
+  await fit();
+  for (let i = 0; i < 20 && Math.abs(innerWidth - width) > 1; i++) await sleep(16);
+  await nextFrame(); await nextFrame();
+  document.body.classList.remove('blink');
+  spreading = false;
 }
 
 function wear(outfit) {
@@ -181,6 +190,7 @@ const talk = createTalk({
   news: () => sidekick.work.summary() + hands.summary() + soul.summary() + skills.summary(),
   local: (text) => soul.local(text) ?? hands.local(text) ?? skills.local(text),
   told: () => soul.chatted(),
+  asking: () => sidekick.asking,
   tagged: (reply) => { hands.tagged(reply); skills.tagged(reply); },
 });
 
@@ -234,7 +244,7 @@ function syncMenu() {
 /** Something picked from a menu or a hotkey. */
 function choose(payload) {
   const at = payload.indexOf(':'), kind = at < 0 ? payload : payload.slice(0, at), value = payload.slice(at + 1);
-  if (hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind)) return;
+  if (hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value)) return;
   if (kind === 'outfit') {
     wear(value);
     react({ type: 'say', key: value, force: true });
@@ -255,7 +265,7 @@ function choose(payload) {
 }
 listen('menu', ({ payload }) => { menu.close(true); choose(payload); });
 
-const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), extras: { ...skills.pages, opened: () => skills.opened() } });
+const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, opened: () => skills.opened() } });
 
 // ---- Input ----------------------------------------------------------------
 
@@ -266,7 +276,7 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointerup', (e) => { if (e.button === 0) buddy.pointerUp(); });
 canvas.addEventListener('dblclick', () => talk.start());
-window.addEventListener('contextmenu', (e) => { e.preventDefault(); if (cover() || sidekick.asking) return; talk.end(); menu.open(); });
+window.addEventListener('contextmenu', (e) => { e.preventDefault(); if (hands.looking || menu.screen || sidekick.asking) return; talk.end(); menu.open(); });
 
 const KEYS = { ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ArrowUp: 'up', w: 'up', ' ': 'up', ArrowDown: 'down', s: 'down' };
 window.addEventListener('keydown', (e) => {
@@ -287,7 +297,7 @@ function draw(dt) {
   const rgb = tint.map(Math.round);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.setTransform(buddy.k, 0, 0, buddy.k, canvas.width / 2, canvas.height - below * dpr);
+  ctx.setTransform(buddy.k, 0, 0, buddy.k, canvas.width / 2, canvas.height - PAD * dpr);
   const pose = buddy.look();
   const plant = soul.plant;
   if (plant && sidekick.work.active.length < 3) {
@@ -324,7 +334,7 @@ function pause() {
   if (!buddy.calm) return 0;
   const asleep = buddy.state === 'sleep';
   const near = Math.hypot(buddy.cursor.x - buddy.x, buddy.cursor.y - buddy.y + 70 * buddy.k) < 170 * buddy.k;
-  if (near || buddy.state === 'hang' || buddy.sleuth || buddy.listening || buddy.emote || buddy.hungry || buddy.clock < buddy.fullAt || cover() || (buddy.timing && buddy.timing.left < 12) || (effects.busy && !asleep) || buddy.lively || buddy.sky.umbrella || speech.typing || talk.open || sidekick.asking) return 24;
+  if (near || buddy.state === 'hang' || buddy.sleuth || buddy.listening || buddy.emote || buddy.hungry || buddy.clock < buddy.fullAt || hands.looking || menu.screen || (buddy.timing && buddy.timing.left < 12) || (effects.busy && !asleep) || buddy.lively || buddy.sky.umbrella || speech.typing || talk.open || sidekick.asking) return 24;
   // Nobody is watching him sleep.
   if (asleep) return buddy.world.idle_ms > 60_000 ? 230 : 100;
   return buddy.calm === 2 ? 160 : 80;
@@ -352,6 +362,7 @@ async function live() {
     const now = performance.now();
     const dt = Math.min((now - last) / 1000, 0.25);
     last = now;
+    if (hands.looking !== spread && !spreading) unfold();
     if (window.devicePixelRatio !== dpr || shape() !== shaped) fit();
 
     const steps = Math.max(1, Math.ceil(dt / 0.034));
@@ -366,11 +377,11 @@ async function live() {
     talk.tick(now);
     speech.tick(now, dt);
     const { x, y } = corner();
-    placeBubble(y);
+    placeBubble();
     canvas.className = buddy.state === 'held' ? 'held' : '';
 
     const id = buddy.ground?.id ?? null;
-    const f = await invoke('frame', { x, y, solid: !!cover() || !!buddy.press || buddy.hit() || overWords(x, y), ride: id });
+    const f = await invoke('frame', { x, y, solid: !!hands.looking || !!menu.screen || !!buddy.press || buddy.hit() || overWords(x, y), ride: id });
     sense.cursor = { x: f.cx, y: f.cy };
     sense.down = f.down;
     sense.ride = f.ride;

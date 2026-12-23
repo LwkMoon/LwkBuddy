@@ -114,12 +114,16 @@ const HIDDEN: u32 = 2;
 const CLOUD: u32 = 0x0040_0000 | 0x1000;
 
 fn search(root: &Path, want: &Wanted, patience: Duration) -> Vec<(u64, PathBuf)> {
-    let (start, mut out) = (Instant::now(), Vec::new());
+    let (start, mut out, mut until) = (Instant::now(), Vec::new(), patience);
     let mut rooms = VecDeque::from([root.to_path_buf()]);
+    // "reasons" should find "reason" as well.
+    let words: Vec<&str> = want.words.iter().map(|w| if w.len() > 4 { w.trim_end_matches('s') } else { w }).collect();
     while let Some(room) = rooms.pop_front() {
-        if start.elapsed() > patience {
+        if start.elapsed() > until {
             break;
         }
+        let inside_of = room.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let mut likely = Vec::new();
         for e in fs::read_dir(&room).into_iter().flatten().flatten() {
             let (Ok(kind), Ok(meta)) = (e.file_type(), e.metadata()) else { continue };
             let name = e.file_name().to_string_lossy().to_lowercase();
@@ -128,7 +132,7 @@ fn search(root: &Path, want: &Wanted, patience: Duration) -> Vec<(u64, PathBuf)>
             }
             if kind.is_dir() {
                 if !matches!(name.as_str(), "appdata" | "node_modules" | "target" | "__pycache__" | "venv") {
-                    rooms.push_back(e.path());
+                    if words.iter().any(|w| name.contains(w)) { likely.push(e.path()) } else { rooms.push_back(e.path()) }
                 }
                 continue;
             }
@@ -137,12 +141,16 @@ fn search(root: &Path, want: &Wanted, patience: Duration) -> Vec<(u64, PathBuf)>
             let (changed, made) = (millis(meta.modified()), millis(meta.created()));
             let inside = |t: u64| want.from.is_none_or(|f| t >= f) && want.to.is_none_or(|l| t < l);
             if (want.exts.is_empty() || want.exts.iter().any(|x| x == ext))
-                && want.words.iter().all(|w| name.contains(w.as_str()))
+                && words.iter().all(|w| name.contains(w) || (room != root && inside_of.contains(w)))
                 && (inside(changed) || inside(made))
             {
+                // Several words in one name is hardly a coincidence, so look around a little more and leave it at that.
+                if out.is_empty() && words.len() > 1 { until = until.min(start.elapsed() + Duration::from_secs(3)); }
                 out.push((changed.max(made), e.path()));
             }
         }
+        // A folder with the right name goes first.
+        for l in likely { rooms.push_front(l); }
     }
     out.sort_by(|a, b| b.0.cmp(&a.0));
     out.truncate(25);
@@ -167,7 +175,7 @@ fn show(files: Vec<(u64, PathBuf)>) -> Vec<Found> {
 #[tauri::command(async)]
 pub fn find_files(want: Wanted) -> Vec<Found> {
     let Some(home) = std::env::var_os("USERPROFILE") else { return Vec::new() };
-    show(search(Path::new(&home), &want, Duration::from_secs(12)))
+    show(search(Path::new(&home), &want, Duration::from_secs(20)))
 }
 
 fn reveal(path: &Path) -> bool {
@@ -185,6 +193,13 @@ fn harmless(path: &Path) -> bool {
 pub fn found_open(id: usize, folder: bool) -> bool {
     let Some(path) = SHOWN.lock().unwrap().get(id).cloned() else { return false };
     if folder || !harmless(&path) { reveal(&path) } else { explorer(path.as_os_str()) }
+}
+
+/// A file his brain found for you: only ever shown in its folder, never opened.
+#[tauri::command(async)]
+pub fn pc_show(path: String) -> bool {
+    let path = PathBuf::from(path.trim().trim_matches('"').replace('/', "\\"));
+    path.is_absolute() && !path.to_string_lossy().contains('"') && path.exists() && reveal(&path)
 }
 
 /// Saves a screenshot or a clip he made into your Pictures.
@@ -455,7 +470,16 @@ mod tests {
         assert_eq!(names(pdf()), ["Essay final.pdf", "notes essay.pdf"]);
         assert!(names(Wanted { to: Some(1000), ..pdf() }).is_empty());
         assert_eq!(names(Wanted { from: Some(1000), words: vec!["essay".into(), "final".into()], ..Default::default() }), ["Essay final.pdf"]);
+        fs::create_dir_all(r.join("a/The Reasons We Give")).unwrap();
+        fs::write(r.join("a/The Reasons We Give/kindle.pdf"), "x").unwrap();
+        assert_eq!(names(Wanted { words: vec!["reasons".into(), "give".into()], exts: vec!["pdf".into()], ..Default::default() }), ["kindle.pdf"]);
         fs::remove_dir_all(r).unwrap();
+        // Set LWK_FIND to a few words to time it on your own folders.
+        if let Ok(w) = std::env::var("LWK_FIND") {
+            let t = Instant::now();
+            let all = search(Path::new(&std::env::var("USERPROFILE").unwrap()), &Wanted { words: w.split(' ').map(String::from).collect(), exts: vec!["pdf".into(), "epub".into()], ..Default::default() }, Duration::from_secs(20));
+            println!("{:?} {all:#?}", t.elapsed());
+        }
     }
 
     #[test]

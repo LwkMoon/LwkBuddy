@@ -3,7 +3,7 @@
 import { FACES } from './chat.js';
 import { REST, drawBuddy, drawLabel } from './draw.js';
 import { line } from './lines.js';
-import { Work, took } from './work.js';
+import { Work, plain, took } from './work.js';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -40,6 +40,7 @@ export function createSidekick({ buddy, speech, talk, relayout, save, hands }) {
 
     tick() {
       work.sweep();
+      if (!talk.waiting) work.settle('lwk'); // you interrupted him, so his own question is over
       refresh();
     },
 
@@ -98,7 +99,8 @@ export function createSidekick({ buddy, speech, talk, relayout, save, hands }) {
     buddy.holdUp(showing !== null);
     card.classList.toggle('on', showing !== null);
     if (next) {
-      who.textContent = `${next.project} wants to use ${next.tool}${work.asks.length > 1 ? ` (+${work.asks.length - 1} more)` : ''}`;
+      later.hidden = !!next.mine;
+      who.textContent = next.mine ? `can i do this? (${next.tool})` : `${next.project} wants to use ${next.tool}${work.asks.length > 1 ? ` (+${work.asks.length - 1} more)` : ''}`;
       detail.textContent = next.detail;
       detail.scrollTop = 0;
       // A short pause, so a click meant for something else can't answer by accident.
@@ -111,19 +113,25 @@ export function createSidekick({ buddy, speech, talk, relayout, save, hands }) {
 
   function answer(allow) {
     if (showing === null) return;
-    invoke('work_answer', { id: showing, allow });
+    if (work.asks.find((a) => a.id === showing)?.mine) invoke('mind_permit', { id: Number(showing.slice(5)), allow });
+    else invoke('work_answer', { id: showing, allow });
     work.answered(showing);
     refresh();
     buddy.feel(allow ? FACES.happy : FACES.smug, 3);
     announce(allow ? 'allowed' : 'denied');
   }
 
+  // Clicking a button leaves the keyboard in the text box, so you can go on typing.
+  for (const b of [yes, no, later]) b.addEventListener('mousedown', (e) => e.preventDefault());
   yes.addEventListener('click', (e) => { if (e.isTrusted) answer(true); });
   no.addEventListener('click', (e) => { if (e.isTrusted) answer(false); });
   // Closes his side, so Claude Code asks in its own way.
   later.addEventListener('click', () => { invoke('work_answer', { id: showing, allow: null }); work.answered(showing); refresh(); });
 
   listen('work', ({ payload }) => { const r = work.hear(payload); refresh(); react(r); });
+  // His own brain, when you let him do things here but want to be asked.
+  listen('permit', ({ payload: p }) => { work.asks.push({ id: `mine-${p.id}`, mine: true, tool: p.tool, detail: plain(p.detail), session: 'lwk', project: 'lwk' }); refresh(); });
+  listen('permit-gone', ({ payload }) => { work.answered(`mine-${payload}`); refresh(); });
   listen('work-answered', ({ payload }) => { work.answered(payload); refresh(); });
 
   return side;

@@ -1,0 +1,22 @@
+name: Something is wrong
+description: He does something he should not, or does not do something he should
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What did you do, what did he do, and what did you expect? A short screen recording helps a lot.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Windows version and screen
+      description: For example Windows 11 24H2, 1920x1080 at 125%, two monitors.
+    validations:
+      required: true
+  - type: checkboxes
+    attributes:
+      label: Before you post
+      options:
+        - label: I removed anything private. `chat.jsonl` and `memory.md` are about me, so I did not attach them.
+          required: true

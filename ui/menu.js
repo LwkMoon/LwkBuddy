@@ -46,12 +46,12 @@ const icon = (name) => {
 };
 
 /** `state` tells what to show, `choose` does what was clicked, `extras` are pages other parts add. */
-export function createMenu({ buddy, state, choose, relayout, about, extras }) {
+export function createMenu({ buddy, state, choose, relayout, about, extras, feet }) {
   const panel = document.querySelector('#menu');
-  let at = { x: 0, y: 0 }, trail = [], tidy = null, opened = 0;
+  let trail = [], tidy = null, opened = 0;
 
   const menu = {
-    /** The screen it covers while it is open. */
+    /** The screen it is on while it is open. */
     screen: null,
 
     open(page = 'main', data = null) {
@@ -59,7 +59,6 @@ export function createMenu({ buddy, state, choose, relayout, about, extras }) {
       if (!menu.screen) {
         menu.screen = buddy.monitor().full;
         opened = performance.now();
-        at = { x: buddy.x, y: buddy.y };
         buddy.attentive = true;
         if (buddy.state === 'walk') { buddy.goal = null; buddy.go('idle'); }
         relayout();
@@ -91,6 +90,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras }) {
       if (held >= 0) panel.querySelectorAll('button, input')[held]?.focus({ preventScroll: true });
     },
 
+    place,
     page: null, data: null,
     /** Which side of him it is on: 1 is right. */
     side: 1,
@@ -127,7 +127,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras }) {
     main: (s, _, tools) => ['', [
       s.signedOut && group(row('talk', 'Sign in to wake up his brain', act('signin'))),
       el('div', { className: 'tiles' },
-        tile('talk', s.talking ? 'Stop' : 'Talk', act('talk'), 'Ctrl+Alt+T, or hold Ctrl+Alt+V and speak'),
+        tile('talk', s.talking ? 'Stop' : 'Talk', act('talk'), 'Tap your talk key twice, or hold it and speak'),
         tile('look', 'Show him', act('look'), 'Ctrl+Alt+G'),
         tile('come', 'Come here', act('call'), 'Ctrl+Alt+B'),
         tile('tent', s.home ? 'Come out' : 'Go home', act('home'), 'Ctrl+Alt+H'),
@@ -170,8 +170,13 @@ export function createMenu({ buddy, state, choose, relayout, about, extras }) {
         row('', 'Dance when music plays', act('dance', true), { on: s.music }), row('', 'Talk about my music', act('songs', true), { on: s.songs }),
         row('', 'Mumble when he types', act('mumble', true), { on: s.mumble }),
         row('', 'Watch my Claude Code', act('watch', true), { on: s.watching }), row('', 'Start with Windows', act('wakes', true), { on: s.wakes })),
+      choice('Talk', 'key', s.key, [['rctrl', 'R. Ctrl'], ['f8', 'F8'], ['f9', 'F9'], ['off', 'Off']]),
+      note(s.key === 'off' ? 'Pick a key to talk to him with.' : `Hold ${{ rctrl: 'the right Ctrl key', f8: 'F8', f9: 'F9' }[s.key]} and speak, or tap it twice to type.`),
+      group(row('mic', 'Sharper ears', act('sharp', true), { side: s.sharp || 'get, 70 MB' })),
       choice('Size', 'size', s.size, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
       choice('Brain', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
+      choice('PC', 'access', s.access, [['none', 'Off'], ['look', 'Look'], ['ask', 'Ask'], ['full', 'Full']]),
+      note({ none: 'He only sees what you hand him.', look: 'He can find and read your files, and change nothing.', ask: 'He can do anything here, and asks you before he changes something.', full: 'He can read, change and run anything you could, without asking.' }[s.access]),
       note(s.sky), group(row('book', 'Open his memory', act('memory')))]],
     outfits: (s) => ['Outfits', [el('div', { className: 'wardrobe' }, ...s.outfits.map(([id, label, earned]) => {
       const c = el('canvas', { width: 144, height: 144 }), g = c.getContext('2d');
@@ -215,14 +220,16 @@ export function createMenu({ buddy, state, choose, relayout, about, extras }) {
 
   /** Beside him, on whichever side has room, and never off the screen. */
   function place() {
-    const m = menu.screen, d = window.devicePixelRatio, work = buddy.monitor().work;
-    const top = (work.y - m.y) / d + 8, bottom = (work.y + work.h - m.y) / d - 8, wide = m.w / d;
+    if (!menu.screen || !panel.childElementCount) return;
+    // Everything here is measured from his feet, which never move inside his window.
+    const { full, work } = buddy.monitor(), d = window.devicePixelRatio, up = feet().y;
+    const top = Math.max(4 - up, (work.y - buddy.y) / d + 8), bottom = Math.min(up, (work.y + work.h - buddy.y) / d - 8);
     panel.style.maxHeight = `${bottom - top}px`;
-    const w = panel.offsetWidth, h = panel.offsetHeight, x = (at.x - m.x) / d, y = (at.y - m.y) / d, gap = 62 * buddy.k / d + 10;
-    const right = x + gap + w < wide - 8;
+    const w = panel.offsetWidth, h = panel.offsetHeight, gap = 62 * buddy.k / d + 10;
+    const right = gap + w < (full.x + full.w - buddy.x) / d - 8;
     menu.side = right ? 1 : -1;
-    panel.style.left = `${Math.max(8, Math.min(wide - w - 8, right ? x + gap : x - gap - w))}px`;
-    panel.style.top = `${Math.max(top, Math.min(bottom - h, y - h + 6))}px`;
+    panel.style.left = `${feet().x + (right ? gap : -gap - w)}px`;
+    panel.style.top = `${up + Math.max(top, Math.min(bottom - h, 6 - h))}px`;
     panel.style.transformOrigin = `${right ? 0 : 100}% 100%`;
   }
 

@@ -1,6 +1,7 @@
-//! Hold a key and talk to him. The recording stays in memory, the speech engine inside Windows
-//! turns it into words on this PC, and then the recording is gone.
+//! Hold a key and talk to him. The recording stays in memory, his sharper ears or else the speech
+//! engine inside Windows turn it into words on this PC, and then the recording is gone.
 
+use crate::sharp;
 use serde::Serialize;
 use std::{
     mem::size_of,
@@ -24,6 +25,10 @@ const WAVE: GUID = GUID::from_u128(0xc31adbae_527f_4ff5_a230_f62bb61ff70c);
 
 /// The key is held down right now.
 static HELD: AtomicBool = AtomicBool::new(false);
+/// Nobody is holding anything, so he works out for himself when you are done.
+static ALONE: AtomicBool = AtomicBool::new(false);
+/// It was not meant for him. Forget what was recorded.
+static NEVER: AtomicBool = AtomicBool::new(false);
 static LEVEL: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Default)]
@@ -31,7 +36,7 @@ pub struct Ears(Mutex<Option<Sender<()>>>);
 
 #[derive(Serialize, Clone)]
 struct Heard {
-    /// words, silence, nomic or deaf
+    /// words, silence, nomic, deaf or never
     kind: &'static str,
     text: String,
     /// How sure the engine is, 0 to 1.
@@ -39,10 +44,13 @@ struct Heard {
 }
 
 /// The key went down: start recording at once, and wake the engine up meanwhile.
-pub fn open(app: &AppHandle) {
+pub fn open(app: &AppHandle, alone: bool) {
     if HELD.swap(true, Relaxed) {
         return;
     }
+    ALONE.store(alone, Relaxed);
+    NEVER.store(false, Relaxed);
+    let _ = app.emit("hold", true);
     let ears = app.state::<Ears>();
     let mut line = ears.0.lock().unwrap();
     if line.as_ref().is_some_and(|l| l.send(()).is_ok()) {
@@ -57,6 +65,22 @@ pub fn open(app: &AppHandle) {
 
 pub fn close() {
     HELD.store(false, Relaxed);
+}
+
+pub fn never() {
+    NEVER.store(true, Relaxed);
+    close();
+}
+
+/// The same from the page: the microphone button, or holding him.
+#[tauri::command]
+pub fn ears_open(app: AppHandle, alone: bool) {
+    open(&app, alone);
+}
+
+#[tauri::command]
+pub fn ears_close(forget: bool) {
+    if forget { never() } else { close() }
 }
 
 /// How loud you are, for the little bars. 0 to 1.
@@ -75,10 +99,26 @@ fn listen(app: AppHandle, orders: Receiver<()>) {
             Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return,
         }
         let tape = std::thread::spawn(record);
-        if engine.is_none() {
+        let sharp = sharp::ready();
+        if sharp {
+            sharp::warm_up();
+        } else if engine.is_none() {
             engine = Engine::new().ok();
         }
         let tape = tape.join().unwrap_or(Err(()));
+        let _ = app.emit("hold", false);
+        if NEVER.load(Relaxed) {
+            let _ = app.emit("heard", Heard { kind: "never", text: String::new(), sure: 0.0 });
+            continue;
+        }
+        if let (true, Ok(sound)) = (sharp, &tape) {
+            let said = if has_voice(sound) { sharp::understand(&louder(sound)) } else { Some(String::new()) };
+            if let Some(text) = said {
+                let _ = app.emit("heard", Heard { kind: if text.is_empty() { "silence" } else { "words" }, text, sure: 1.0 });
+                continue;
+            }
+            engine = engine.or_else(|| Engine::new().ok());
+        }
         let heard = match (tape, &engine) {
             (Err(()), _) => Heard { kind: "nomic", text: String::new(), sure: 0.0 },
             (_, None) => Heard { kind: "deaf", text: String::new(), sure: 0.0 },
@@ -114,6 +154,7 @@ fn record() -> Result<Vec<u8>, ()> {
         }
         waveInStart(mic);
         let (start, mut tape, mut next, mut let_go) = (Instant::now(), Vec::new(), 0, None);
+        let mut patience = Patience::default();
         loop {
             // People let go a moment before they finish the last word.
             if let_go.is_none() && (!HELD.load(Relaxed) || start.elapsed() > LONGEST) {
@@ -127,6 +168,9 @@ fn record() -> Result<Vec<u8>, ()> {
                 let got = &sound[next][..heads[next].dwBytesRecorded as usize];
                 LEVEL.store(loudness(got).to_bits(), Relaxed);
                 tape.extend_from_slice(got);
+                if ALONE.load(Relaxed) && patience.over(got) {
+                    HELD.store(false, Relaxed);
+                }
                 waveInAddBuffer(mic, &mut heads[next], size);
                 next = (next + 1) % heads.len();
             }
@@ -142,18 +186,61 @@ fn record() -> Result<Vec<u8>, ()> {
     }
 }
 
+/// An empty room with a laptop fan stays under this.
+const QUIET: f32 = 90.0;
+
+/// Knows when you have finished talking, for when there is no key to let go of.
+#[derive(Default)]
+struct Patience {
+    awake: bool,
+    floor: f32,
+    spoke: bool,
+    quiet: u32,
+    heard: u32,
+}
+
+impl Patience {
+    /// Takes a tenth of a second of sound at a time.
+    fn over(&mut self, sound: &[u8]) -> bool {
+        let now = volume(sound);
+        // Many microphones send nothing at all while they switch on, which says nothing about the room.
+        if self.heard == 0 && (now == 0.0 || !std::mem::replace(&mut self.awake, true)) {
+            return false;
+        }
+        // The room's own noise: falls at once, rises slowly.
+        self.floor = if self.heard == 0 || now < self.floor { now } else { self.floor + (now - self.floor) * 0.02 };
+        self.heard += 1;
+        let voice = now > (self.floor * 2.5).max(QUIET);
+        self.spoke |= voice;
+        self.quiet = if voice { 0 } else { self.quiet + 1 };
+        self.quiet >= if self.spoke { 13 } else { 60 }
+    }
+}
+
+fn volume(sound: &[u8]) -> f32 {
+    let n = (sound.len() / 2).max(1) as f32;
+    (sound.chunks_exact(2).map(|s| (i16::from_le_bytes([s[0], s[1]]) as f32).powi(2)).sum::<f32>() / n).sqrt()
+}
+
+/// A voice comes and goes. A fan or an empty room does not, and his sharper ears would make words up out of it.
+pub fn has_voice(sound: &[u8]) -> bool {
+    let mut parts: Vec<f32> = sound.chunks_exact(960).map(volume).skip_while(|v| *v == 0.0).skip(1).collect();
+    parts.sort_by(f32::total_cmp);
+    let Some(floor) = parts.get(parts.len() / 5) else { return false };
+    let line = (floor * 2.5).max(QUIET);
+    parts.iter().filter(|v| **v > line).count() >= 7
+}
+
 fn bytes(b: &mut [u8]) -> PSTR {
     PSTR(b.as_mut_ptr())
 }
 
 fn loudness(sound: &[u8]) -> f32 {
-    let n = (sound.len() / 2).max(1) as f32;
-    let sum: f32 = sound.chunks_exact(2).map(|s| (i16::from_le_bytes([s[0], s[1]]) as f32 / 32768.0).powi(2)).sum();
-    ((sum / n).sqrt() * 6.0).min(1.0)
+    (volume(sound) / 32768.0 * 6.0).min(1.0)
 }
 
 /// Quiet microphones confuse the engine, so bring the loudest moment close to full.
-fn louder(sound: &[u8]) -> Vec<u8> {
+pub fn louder(sound: &[u8]) -> Vec<u8> {
     let top = sound.chunks_exact(2).map(|s| (i16::from_le_bytes([s[0], s[1]]) as i32).abs()).max().unwrap_or(0);
     let gain = if top > 200 { (26_000.0 / top as f32).clamp(1.0, 12.0) } else { 1.0 };
     sound.chunks_exact(2).flat_map(|s| ((i16::from_le_bytes([s[0], s[1]]) as f32 * gain) as i16).to_le_bytes()).collect()
@@ -258,6 +345,38 @@ mod tests {
         }
         assert_eq!(e.understand(&[0; 200]).unwrap().0, "");
         assert_eq!(e.understand(&vec![0; 64_000]).unwrap().0, "");
+    }
+
+    fn hiss(loud: i32, tenths: usize) -> Vec<u8> {
+        (0..1600 * tenths as i32).flat_map(|i| (((i.wrapping_mul(7919) % 200) - 100) * loud / 100).to_le_bytes()[..2].to_vec()).collect()
+    }
+
+    #[test]
+    fn stops_by_himself_when_you_are_done() {
+        let play = |parts: &[(i32, usize)]| {
+            let (mut p, mut t) = (Patience::default(), 0);
+            for (loud, n) in parts {
+                for s in hiss(*loud, *n).chunks(3200) {
+                    t += 1;
+                    if p.over(s) { return Some(t); }
+                }
+            }
+            None
+        };
+        assert_eq!(play(&[(50, 10), (4000, 20), (50, 30)]), Some(43));
+        assert_eq!(play(&[(50, 100)]), Some(61));
+        assert_eq!(play(&[(0, 2), (100, 6), (140, 80)]), Some(63));
+        // A pause for breath is not the end.
+        assert_eq!(play(&[(50, 5), (4000, 10), (50, 9), (4000, 10), (50, 5)]), None);
+        assert_eq!(play(&[(600, 10), (6000, 20), (600, 30)]), Some(43));
+    }
+
+    #[test]
+    fn a_fan_is_not_a_voice() {
+        assert!(!has_voice(&hiss(600, 30)) && !has_voice(&hiss(3, 30)) && !has_voice(&[]));
+        assert!(!has_voice(&[hiss(0, 2), hiss(80, 10), hiss(150, 10)].concat()));
+        assert!(has_voice(&[hiss(0, 2), hiss(80, 5), hiss(1500, 4), hiss(80, 3)].concat()));
+        assert!(has_voice(&[hiss(100, 8), hiss(4000, 6), hiss(100, 8)].concat()));
     }
 
     #[test]
