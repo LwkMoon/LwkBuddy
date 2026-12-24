@@ -1,9 +1,10 @@
 // Joins his brain, his drawing and the real desktop together.
 import { Buddy, MOODS, TALL } from './brain.js';
 import { drawDream, drawPlant } from './extras.js';
-import { drawBuddy, drawGround, drawLabel, drawPeek, drawSign, drawTent, OUTFITS } from './draw.js';
+import { drawBuddy, drawGround, drawLabel, drawPeek, drawSign, drawTent, setPhoto, OUTFITS } from './draw.js';
 import { Effects } from './fx.js';
 import { greeting, line } from './lines.js';
+import { change, picture, rest } from './pace.js';
 import { Speech } from './speech.js';
 import { createTalk } from './talk.js';
 import { createSidekick } from './sidekick.js';
@@ -14,6 +15,9 @@ import { createMenu } from './menu.js';
 import { createSkills } from './skills.js';
 import { createStudy } from './study.js';
 import { createNews } from './news.js';
+import { createMeet } from './meet.js';
+import { createTell } from './tell.js';
+import { createWeek } from './week.js';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -53,7 +57,7 @@ function react(event) {
   if (event.type === 'hidden') soul.hidden();
   if (event.type === 'say') {
     if (talk.open || sidekick.asking || (speech.active && speech.slow)) return; // Real words come first.
-    if (hands.busy || hands.looking || soul.busy) return;
+    if (hands.busy || hands.looking || soul.busy || meet.on) return;
     if ((buddy.quiet || buddy.guard) && event.key !== 'drive') return;
     if (!event.force && Math.random() < 0.45) return;
     speech.say((event.key === 'idle' && soul.idea()) || line(event.key));
@@ -141,12 +145,13 @@ function fit() {
   canvas.style.marginTop = `${PAD - tall}px`;
   canvas.width = Math.round(WIDE * dpr);
   canvas.height = Math.round(tall * dpr);
-  const theme = OUTFITS[settings.outfit], light = ['hoodie', 'frog', 'bee', 'ghost', 'snow'].includes(settings.outfit);
+  const theme = OUTFITS[settings.outfit], light = ['hoodie', 'frog', 'bee', 'ghost', 'snow', 'berry', 'astro', 'dino'].includes(settings.outfit);
   document.body.classList.toggle('paper', light);
   document.body.classList.toggle('chat', talk.open);
   document.body.style.setProperty('--edge', light ? theme.cloth[2] : `rgba(${theme.glow}, .62)`);
   const at = corner();
   menu.place();
+  drawn = '';
   draw(0.001);
   return invoke('resize', { x: at.x, y: at.y, w: Math.round(width * dpr), h: Math.round(height * dpr) });
 }
@@ -239,6 +244,10 @@ const news = createNews({
   save: () => { lastMenu = ''; syncMenu(); },
 });
 
+const meet = createMeet({ buddy, speech, talk, settings, menu: () => menu, save: () => { lastMenu = ''; syncMenu(); } });
+const week = createWeek({ buddy, speech, talk, settings, menu: () => menu, soul: () => soul, hands: () => hands, skills: () => skills });
+const tell = createTell({ speech, talk, menu: () => menu });
+
 let lastMenu = '';
 const menuState = () => ({
     asleep: buddy.state === 'sleep', home: buddy.state === 'home', stay: buddy.stay,
@@ -262,8 +271,9 @@ function syncMenu() {
 
 /** Something picked from a menu or a hotkey. */
 function choose(payload) {
+  wake();
   const at = payload.indexOf(':'), kind = at < 0 ? payload : payload.slice(0, at), value = payload.slice(at + 1);
-  if (hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind)) return;
+  if (hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind) || meet.chose(kind) || week.chose(kind) || tell.chose(kind)) return;
   if (kind === 'outfit') {
     wear(value);
     react({ type: 'say', key: value, force: true });
@@ -288,7 +298,7 @@ function choose(payload) {
 }
 listen('menu', ({ payload }) => { menu.close(true); choose(payload); });
 
-const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, ...study.pages, ...news.pages, opened: () => { skills.opened(); talk.recount().then(() => menu.refresh()); } } });
+const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, ...study.pages, ...news.pages, ...week.pages, ...tell.pages, opened: () => { skills.opened(); talk.recount().then(() => menu.refresh()); } } });
 
 // ---- Input ----------------------------------------------------------------
 
@@ -296,8 +306,9 @@ canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   canvas.setPointerCapture(e.pointerId);
   buddy.pointerDown(buddy.cursor);
+  wake();
 });
-canvas.addEventListener('pointerup', (e) => { if (e.button === 0) buddy.pointerUp(); });
+canvas.addEventListener('pointerup', (e) => { if (e.button === 0) { buddy.pointerUp(); wake(); } });
 canvas.addEventListener('dblclick', () => talk.start());
 window.addEventListener('contextmenu', (e) => { e.preventDefault(); if (hands.looking || menu.screen || sidekick.asking) return; talk.end(); menu.open(); });
 
@@ -314,19 +325,29 @@ window.addEventListener('blur', () => { if (buddy.drive) buddy.setDrive(false); 
 
 // ---- Drawing --------------------------------------------------------------
 
+/** What is on the canvas right now, and when he last really moved. */
+let drawn = '', shownPose = null, movedAt = 0;
+
 function draw(dt) {
-  const glow = MOODS[buddy.mood] ?? OUTFITS[settings.outfit].glow;
+  const theme = OUTFITS[settings.outfit], glow = MOODS[buddy.mood] ?? theme.glow;
   tint.forEach((c, i) => { tint[i] = c + (glow[i] - c) * (1 - Math.exp(-6 * dt)); });
-  const rgb = tint.map(Math.round);
+  const rgb = tint.map(Math.round), pose = buddy.look(), tag = hands.label();
+  const plant = sidekick.work.active.length < 3 ? soul.plant : null, helpers = !['home', 'held', 'air', 'away', 'hang'].includes(buddy.state);
+  // Leaves, lights and stars drift on their own, but slowly.
+  const drift = pose.eyes === 'dizzy' ? 60 : helpers && sidekick.work.active.length > 1 ? 8 : plant || soul.dream || theme.sparkle || buddy.tent || buddy.state === 'away' ? 5 : 0;
+  const seen = picture(pose, buddy.k), next = [seen, rgb, tag, buddy.state, Math.round(buddy.sink * buddy.k), !!buddy.ground, Math.round(buddy.tent * 200), Math.floor(buddy.clock * drift), setPhoto.count].join('|');
+  if (next === drawn && !effects.busy) return;
+  drawn = effects.busy ? '' : next;
+  if (change(shownPose, seen) > 1) movedAt = performance.now();
+  shownPose = seen;
+
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(buddy.k, 0, 0, buddy.k, canvas.width / 2, canvas.height - PAD * dpr);
-  const pose = buddy.look();
-  const plant = soul.plant;
-  if (plant && sidekick.work.active.length < 3) {
+  if (plant) {
     ctx.save();
     ctx.translate(buddy.state === 'home' ? Math.min(106, 120 / scale - 18) : 80, 0);
-    drawPlant(ctx, plant.kind, plant.grown, plant.thirsty, buddy.clock, OUTFITS[settings.outfit].outline);
+    drawPlant(ctx, plant.kind, plant.grown, plant.thirsty, buddy.clock, theme.outline);
     ctx.restore();
   }
   if (buddy.tent > 0) drawTent(ctx, buddy.tent, pose, settings.outfit, rgb, buddy.clock);
@@ -338,9 +359,8 @@ function draw(dt) {
       drawBuddy(ctx, pose, settings.outfit, rgb);
     }
   }
-  const tag = hands.label();
   if (tag) drawLabel(ctx, tag, scale, 13);
-  if (!['home', 'held', 'air', 'away', 'hang'].includes(buddy.state)) sidekick.drawHelpers(ctx, scale, settings.outfit, buddy.clock);
+  if (helpers) sidekick.drawHelpers(ctx, scale, settings.outfit, buddy.clock);
   if (soul.dream) drawDream(ctx, soul.dream, buddy.clock, rgb);
   effects.draw(ctx, dt, rgb);
 }
@@ -351,16 +371,18 @@ const sense = { cursor: { x: 0, y: 0 }, down: false, ride: null, world: null, ho
 const nextFrame = () => new Promise(requestAnimationFrame);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Full speed only while he moves. Sitting still with the cursor far away costs next to nothing. */
+/** Ends his rest early: you did something. */
+let wake = () => {};
+const woken = () => new Promise((r) => { wake = () => r(null); });
+
+/** How long he can hold still now. See pace.js. */
 function pause() {
-  if (buddy.state === 'walk' && !buddy.goal?.run) return 12;
-  if (!buddy.calm) return 0;
-  const asleep = buddy.state === 'sleep';
-  const near = Math.hypot(buddy.cursor.x - buddy.x, buddy.cursor.y - buddy.y + 70 * buddy.k) < 170 * buddy.k;
-  if (near || buddy.state === 'hang' || buddy.sleuth || buddy.listening || buddy.emote || buddy.hungry || buddy.clock < buddy.fullAt || hands.looking || menu.screen || (buddy.timing && buddy.timing.left < 12) || (effects.busy && !asleep) || buddy.lively || buddy.sky.umbrella || speech.typing || talk.open || sidekick.asking) return 24;
-  // Nobody is watching him sleep.
-  if (asleep) return buddy.world.idle_ms > 60_000 ? 230 : 100;
-  return buddy.calm === 2 ? 160 : 80;
+  return rest(buddy, {
+    near: Math.hypot(buddy.cursor.x - buddy.x, buddy.cursor.y - buddy.y + 70 * buddy.k) < 170 * buddy.k,
+    busy: effects.busy || speech.typing || !!hands.looking,
+    close: !!menu.screen || talk.open || !!sidekick.asking,
+    still: performance.now() - movedAt,
+  });
 }
 
 async function watchDesktop() {
@@ -373,17 +395,19 @@ async function watchDesktop() {
     skills.tick().catch(console.error);
     study.tick();
     news.tick();
+    week.tick();
+    meet.tick();
     syncMenu();
-    await sleep(buddy.calm === 2 ? 800 : 300);
+    // While nothing is going on there is little to look out for.
+    await sleep(buddy.calm === 2 ? 800 : buddy.calm && !buddy.music && !buddy.emote && !speech.active && !talk.open && performance.now() - movedAt > 1000 ? 600 : 300);
   }
 }
 
 async function live() {
-  let last = performance.now();
+  let last = performance.now(), was = '', carriedAt = -1e9, idle = false;
   for (;;) {
-    const rest = pause();
-    if (rest) await sleep(rest);
-    await nextFrame();
+    // In step with the screen while he moves. Not worth waking it up for a look around.
+    if (!idle) await nextFrame();
     const now = performance.now();
     const dt = Math.min((now - last) / 1000, 0.25);
     last = now;
@@ -405,12 +429,20 @@ async function live() {
     placeBubble();
     canvas.className = buddy.state === 'held' ? 'held' : '';
 
-    const id = buddy.ground?.id ?? null;
-    const f = await invoke('frame', { x, y, solid: !!hands.looking || !!menu.screen || !!buddy.press || buddy.hit() || overWords(x, y), ride: id });
+    const id = buddy.ground?.id ?? null, wait = pause(), at = `${x},${y}`;
+    const solid = !!hands.looking || !!menu.screen || !!buddy.press || buddy.hit() || overWords(x, y);
+    // Nothing to move, so Windows only tells him when the mouse does something or the time is up.
+    idle = !!wait.max && at === was;
+    const f = idle ? await Promise.race([invoke('rest', { solid, ride: id, min: Math.round(wait.min), max: Math.round(wait.max) }), woken()]) : await invoke('frame', { x, y, solid, ride: id });
+    was = at;
+    if (!f) { idle = false; continue; }
+    if (sense.rideId === id && f.ride && sense.ride && (f.ride.x !== sense.ride.x || f.ride.y !== sense.ride.y)) carriedAt = now;
+    buddy.carried = now - carriedAt < 400;
     sense.cursor = { x: f.cx, y: f.cy };
     sense.down = f.down;
     sense.ride = f.ride;
     sense.rideId = id;
+    if (wait > 0) await sleep(wait);
   }
 }
 
@@ -430,6 +462,7 @@ async function start() {
   const main = buddy.world.monitors.find((m) => m.full.x === 0 && m.full.y === 0) ?? buddy.world.monitors[0];
   buddy.x = main.work.x + main.work.w * (0.55 + Math.random() * 0.25);
   buddy.y = main.full.y + (TALL + 4) * buddy.k;
+  if (!settings.met) meet.start();
   fit();
   await invoke('ready');
   sidekick.start();
@@ -439,17 +472,13 @@ async function start() {
   study.start();
   news.start();
   talk.wakeUp().then(() => setTimeout(() => {
-    // Only once. After that it waits in his menu.
-    if (!talk.signedOut || settings.askedBrain) return;
+    // Only once, and never in the middle of saying hi. After that it waits in his menu.
+    if (!talk.signedOut || settings.askedBrain || meet.on) return;
     settings.askedBrain = true;
     hands.show({ pose: { lid: 0.02, mouth: 'wobble', tilt: -0.08 }, text: `${line('noBrainYet')}\n(poke me to see how)`, done: () => talk.offer() });
   }, 40_000));
   watchDesktop();
-  setTimeout(() => {
-    if (!buddy.quiet && !talk.open && !speech.active) speech.say(line(settings.met ? greeting(sense.hour) : 'first'));
-    settings.met = true;
-    lastMenu = '';
-  }, 1500);
+  if (!meet.on) setTimeout(() => { if (!buddy.quiet && !talk.open && !speech.active) speech.say(line(greeting(sense.hour))); }, 1500);
   live();
 }
 

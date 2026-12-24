@@ -16,10 +16,11 @@ and pretends not to care. Talk to him by voice or text. He thinks with a free br
 ## Get him
 
 1. Download `LwkBuddy-Setup.exe` from the [latest release](https://github.com/LwkMoon/LwkBuddy/releases/latest) and open it. No admin rights needed.
-2. To chat, he needs a brain. Right click him, pick **Get him a brain**, then **Get a free brain** and sign in to a free
+2. He walks in, says hi and shows you around. It takes a minute, and clicking him skips ahead.
+3. To chat, he needs a brain. He offers one at the end, or right click him, pick **Get him a brain**, then **Get a free brain** and sign in to a free
    [OpenRouter](https://openrouter.ai) account (18+). Or use [Claude Code](https://claude.com/claude-code) if you have a paid Claude plan. Without a brain he
    still walks around, plays, keeps reminders, finds files and handles your music.
-3. Right click him, open **Habits and settings**, and pick **Sharper ears** if you want to talk out loud.
+4. Right click him, open **Habits and settings**, and pick **Sharper ears** if you want to talk out loud.
 
 Windows 10 or 11, 64-bit. The file is not signed, so Windows may warn about an unknown publisher the first time. You can also [build him yourself](#build-and-test).
 Uninstall him from Windows' list of apps.
@@ -142,7 +143,9 @@ Plain requests like the ones above are understood on this PC and use none of you
   scrapbook from the menu, or say `scrapbook`, to read it all. Once he knows 25 things about you he also tidies
   `memory.md` while he sleeps, and keeps the old version as `memory-before-tidying.md`.
 - **A plant** grows with your focus time, four hours from seed to flower. Finished flowers go in his garden.
-- **Outfits** are earned by things you do together. The menu shows how far along each one is. One of them only opens with a secret code.
+- **Outfits** are earned by things you do together. The menu shows how far along each one is. Five of them only open with a secret code. Say it, type it, or click the outfit in the menu.
+- **Your week with him:** every Sunday he holds up a card with your top song, focus time, quiz score and how often you threw him. One click saves it as a
+  picture, sized for a story. It is in the menu all week.
 - **Weather:** off until you say `my city is oslo`. He then dresses for it, and warns you about rain in the morning
   note. `weather` asks, `forget my city` switches it off.
 - **Music:** he puts on headphones and dances when something is playing.
@@ -170,6 +173,8 @@ the talk key he only asks Windows whether that one key is down, and whether anot
 - The microphone is on only while you hold the talk key or him, or after you click the microphone in the chat box, until you stop talking.
   The sound stays in memory, gets turned into words on this PC, and then it is gone. Only the words go to his brain, and only if he can't handle the request himself.
 - His access to your PC is off until you switch it on. What he reads then goes to your own Claude, the same as chatting does.
+- The week card is made on this PC, from counts he keeps in `~/.lwkbuddy/life.json`. It goes nowhere unless you share the picture.
+- **Tell Moon something** opens Instagram or a GitHub form in your browser. He sends nothing himself, you press send there.
 - Songs: the title and artist, from the Windows media controls. Counts are kept in `~/.lwkbuddy/songs.json`. Switch it off in Habits.
 - The disk detective and the file search read names, sizes and dates, never what is inside.
 - The weather comes from open-meteo.com, which gets the city you typed, then its position rounded to about 10 km.

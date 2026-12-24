@@ -14,6 +14,9 @@ export function earShapes(theme, p) {
     if (theme.ears === 'bear') return [ellipse(s * 39 + dx, -44, 14, 14)];
     if (theme.ears === 'frog') return [ellipse(s * 25 + dx, -52, 15, 14)];
     if (theme.ears === 'bee') return [ellipse(s * 22 + dx * 1.6, -78, 6.5, 6.5)];
+    if (theme.ears === 'leaf') return s < 0 ? [leaves(dx)] : [];
+    if (theme.ears === 'spikes') return s < 0 ? spikes(dx) : [];
+    if (theme.ears === 'antenna') return s > 0 ? [ellipse(31 + dx * 1.7, -77, 6, 6)] : [];
     if (theme.ears !== 'cat') return [];
     const e = new Path2D();
     e.moveTo(s * 50 + dx * 0.6, -20);
@@ -22,6 +25,25 @@ export function earShapes(theme, p) {
     e.quadraticCurveTo(s * 24 + dx, -63, s * 11 + dx * 0.6, -50);
     e.closePath();
     return [e];
+  });
+}
+
+/** The green top of a strawberry, stalk and all. */
+function leaves(dx) {
+  const p = new Path2D();
+  p.moveTo(-3 + dx, -56);
+  p.quadraticCurveTo(-2 + dx * 1.5, -70, -7 + dx * 1.8, -76); p.lineTo(1 + dx * 1.8, -78); p.quadraticCurveTo(4 + dx * 1.4, -70, 4 + dx, -57);
+  for (const [x, y, cx, cy] of [[30, -47, 20, -62], [17, -34, 19, -44], [1, -40, 9, -44], [-16, -34, -8, -44], [-31, -47, -20, -44], [-3, -56, -20, -62]]) p.quadraticCurveTo(cx + dx, cy, x + dx, y);
+  p.closePath();
+  return p;
+}
+
+/** A row of soft spikes over the middle of the hood, the biggest one on top. */
+function spikes(dx) {
+  return [[-29, -44, -0.62, 0.8], [29, -44, 0.62, 0.8], [-15, -51, -0.28, 0.95], [15, -51, 0.28, 0.95], [0, -53, 0, 1.12]].map(([x, y, a, k]) => {
+    const p = new Path2D(), at = (px, py) => [x + dx + (px * Math.cos(a) - py * Math.sin(a)) * k, y + (px * Math.sin(a) + py * Math.cos(a)) * k];
+    p.moveTo(...at(-11, 6)); p.quadraticCurveTo(...at(-7, -14), ...at(-1.5, -21)); p.quadraticCurveTo(...at(0, -23), ...at(1.5, -21)); p.quadraticCurveTo(...at(7, -14), ...at(11, 6)); p.closePath();
+    return p;
   });
 }
 
@@ -34,11 +56,22 @@ export function drawEars(ctx, p, theme, front) {
     for (const s of [-1, 1]) { ctx.moveTo(s * 12, -50); ctx.quadraticCurveTo(s * 13, -68, s * 22 + dx * 1.6, -77); }
     ctx.stroke();
   }
+  if (theme.ears === 'antenna' && !front) {
+    ctx.strokeStyle = theme.line; ctx.lineWidth = 4.2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(24, -44); ctx.quadraticCurveTo(26 + dx, -62, 31 + dx * 1.7, -76); ctx.stroke();
+  }
+  if (theme.ears === 'leaf') {
+    if (!front) return;
+    const top = leaves(dx);
+    ctx.fillStyle = gradient(ctx, 0, -78, 0, -34, ['#a7dc74', '#62b04a', '#3f8a3a']); ctx.fill(top);
+    ctx.strokeStyle = '#2f5f2b'; ctx.lineWidth = 1.5; ctx.lineJoin = 'round'; ctx.stroke(top);
+    return;
+  }
   if (front !== frog) return;
   ctx.strokeStyle = theme.line; ctx.lineWidth = 1.5; ctx.lineJoin = 'round';
   for (const [i, ear] of earShapes(theme, p).entries()) {
     const s = i ? 1 : -1;
-    ctx.fillStyle = theme.ears === 'bee' ? theme.line : theme.cloth[frog ? 0 : 1];
+    ctx.fillStyle = theme.ears === 'bee' ? theme.line : theme.ears === 'antenna' ? theme.suit : theme.ears === 'spikes' ? gradient(ctx, 0, -74, 0, -44, theme.spikes) : theme.cloth[frog ? 0 : 1];
     ctx.fill(ear); ctx.stroke(ear);
     if (theme.ears === 'bear') { ctx.fillStyle = theme.cloth[2]; ctx.fill(ellipse(s * 38 + dx, -42, 7.5, 7.5)); }
     if (theme.ears === 'cat') {
@@ -56,6 +89,8 @@ export function drawEars(ctx, p, theme, front) {
 
 // ---- Patterns on the cloth -------------------------------------------------
 
+const SEEDS = [[-40, -26], [-47, 2], [-43, 24], [40, -26], [47, 2], [43, 24], [-28, -44], [28, -44], [-20, 39], [20, 39], [0, 41]];
+const BLOCKS = [[-52, -30, 17, 4, 0], [-46, -25, 9, 3, 1], [30, -47, 16, 4, 1], [40, -42, 13, 3, 0], [44, 8, 13, 4, 0], [-56, 16, 12, 4, 1], [-12, -53, 13, 3, 0], [48, 20, 9, 3, 1]];
 const SKY = [[-38, -38, 3], [-20, -50, 2], [-46, -8, 2.2], [44, -14, 2.8], [36, -38, 2], [51, 12, 2.2], [-52, 14, 2.6], [6, -52, 2.4]];
 
 /** `part` is 'hood' or 'body'. The caller has already clipped to it. */
@@ -65,6 +100,27 @@ export function drawPattern(ctx, theme, part, time = performance.now() / 1000) {
     ctx.fillStyle = theme.stripes;
     for (const y of body ? [-44, -20] : [-46]) ctx.fillRect(-90, y, 180, body ? 12 : 11);
   }
+  if (theme.seeds) {
+    ctx.fillStyle = theme.seeds;
+    const spots = body ? [[-30, -30], [-10, -24], [11, -30], [31, -26], [-36, -10], [-17, -7], [2, -11], [21, -8], [38, -9]] : SEEDS;
+    for (const [i, [x, y]] of spots.entries()) ctx.fill(ellipse(x, y, 1.7, 2.7, (i % 3 - 1) * 0.35));
+  }
+  if (theme.belly && body) {
+    const tum = ellipse(0, -8, 24, 26);
+    ctx.fillStyle = theme.belly; ctx.fill(tum);
+    ctx.save(); ctx.clip(tum); ctx.strokeStyle = 'rgba(120,130,60,.35)'; ctx.lineWidth = 1.8; ctx.beginPath();
+    for (const y of [-24, -15, -6]) { ctx.moveTo(-26, y); ctx.quadraticCurveTo(0, y + 5, 26, y); }
+    ctx.stroke(); ctx.restore();
+  }
+  if (theme.belly && !body) { ctx.fillStyle = 'rgba(255,255,255,.2)'; for (const [x, y, r] of [[-41, -18, 5], [-48, -5, 3], [43, -20, 4], [47, 14, 5], [-44, 22, 4]]) ctx.fill(ellipse(x, y, r, r)); }
+  if (theme.suit && body) {
+    // A panel with buttons he is not allowed to press.
+    ctx.fillStyle = theme.suit; ctx.fillRect(-60, -3, 120, 4);
+    const panel = new Path2D(); panel.roundRect(-17, -29, 34, 19, 4);
+    ctx.fillStyle = '#5a6786'; ctx.fill(panel); ctx.strokeStyle = theme.line; ctx.lineWidth = 1.4; ctx.stroke(panel);
+    for (const [x, c] of [[-9.5, '#ff6b6b'], [0, '#ffd166'], [9.5, '#6ff0a8']]) { ctx.fillStyle = c; ctx.fill(ellipse(x, -19.5, 3.1, 3.1)); }
+  }
+  if (theme.split) for (const [x, y, w, h, c] of BLOCKS) { ctx.fillStyle = theme.split[c]; ctx.globalAlpha = 0.9; ctx.fillRect(body ? x * 0.7 : x, body ? y * 0.45 - 20 : y, w, h); ctx.globalAlpha = 1; }
   if (theme.sparkle) for (const [i, [x, y, r]] of SKY.entries()) {
     ctx.fillStyle = `rgba(255,240,190,${0.55 + 0.4 * Math.sin(time * 1.3 + i * 2)})`;
     ctx.fill(starPath(body ? x * 0.75 : x, body ? y * 0.55 - 18 : y, r * 1.7, 4, 0.34));
@@ -74,6 +130,26 @@ export function drawPattern(ctx, theme, part, time = performance.now() / 1000) {
 // ---- On his head -----------------------------------------------------------
 
 export function drawWorn(ctx, p, theme, opening) {
+  if (theme.suit) {
+    // The ring of his helmet, and light on the glass.
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = theme.line; ctx.lineWidth = 8.4; ctx.stroke(opening);
+    ctx.strokeStyle = '#dfe6f0'; ctx.lineWidth = 6; ctx.stroke(opening);
+    ctx.strokeStyle = theme.suit; ctx.lineWidth = 1.8; ctx.stroke(opening);
+    const t = p.turn * 6;
+    ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(-32 + t, -8); ctx.quadraticCurveTo(-28 + t, -20, -17 + t, -26); ctx.stroke();
+    ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-34 + t, 2); ctx.lineTo(-34 + t, 3); ctx.stroke();
+  }
+  if (theme.teeth) {
+    ctx.save(); ctx.clip(opening); ctx.fillStyle = '#fffdf4'; ctx.strokeStyle = theme.line; ctx.lineWidth = 1.1;
+    for (const [x, y, a] of [[-29, -21, -0.62], [-15, -31, -0.3], [0, -34.5, 0], [15, -31, 0.3], [29, -21, 0.62]]) {
+      ctx.save(); ctx.translate(x + p.turn * 6, y); ctx.rotate(a);
+      const tooth = new Path2D(); tooth.moveTo(-5.5, -3); tooth.lineTo(5.5, -3); tooth.quadraticCurveTo(2.5, 4, 0, 8.5); tooth.quadraticCurveTo(-2.5, 4, -5.5, -3); tooth.closePath();
+      ctx.fill(tooth); ctx.stroke(tooth); ctx.restore();
+    }
+    ctx.restore();
+  }
   if (theme.trim) {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.strokeStyle = '#b7c4d8'; ctx.lineWidth = 9.5; ctx.stroke(opening);

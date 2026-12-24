@@ -25,6 +25,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
   const keep = () => invoke('store_save', { name: 'songs', value: taste.save() }).catch(console.error);
 
   const skills = {
+    store,
     async start() {
       invoke('talk_key', { key: settings.talkKey });
       taste = new Taste(await invoke('store_load', { name: 'songs' }));
@@ -78,7 +79,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
       if (settings.songs === false || now - tuneAt < 6000) return;
       tuneAt = now;
       const had = taste.counted && taste.now?.title, song = buddy.music ? await invoke('tune_now') : null, moment = taste.hear(song);
-      if (taste.counted && taste.now && taste.now.title !== had) { soul().heard(); keep(); }
+      if (taste.counted && taste.now && taste.now.title !== had) { soul().heard(taste.name); keep(); }
       if (!moment || now - saidAt < (moment === 'again' ? 8 : 25) * MIN || (moment === 'new' && Math.random() < 0.5)) return;
       saidAt = now;
       soul().later(line({ new: 'songNew', again: 'songAgain', fav: 'songFav' }[moment], Math.random, { x: taste.now.title.toLowerCase(), n: ordinal(taste.entry?.today ?? 3) }), { eyes: 'happy', mouth: 'cat', tilt: 0.08 }, 2);
@@ -249,6 +250,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
     return DONE;
   }
 
+  /** Saves a picture or a film in your Pictures folder. */
   async function store(kind, blob) {
     const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * MIN).toISOString().slice(0, 19).replace('T', '-').replace(/:/g, '');
     return invoke('keep_picture', new Uint8Array(await blob.arrayBuffer()), { headers: { kind, stamp } });

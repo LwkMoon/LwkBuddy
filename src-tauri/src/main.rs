@@ -18,7 +18,7 @@ mod tune;
 mod work;
 
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Mutex}, time::Duration};
+use std::{path::PathBuf, sync::{atomic::{AtomicBool, Ordering::Relaxed}, Mutex}, time::{Duration, Instant}};
 use tauri::{
     menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder},
     tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
@@ -117,19 +117,49 @@ fn set_shown(window: &WebviewWindow, shown: bool) {
 #[tauri::command]
 fn frame(window: WebviewWindow, shared: State<Shared>, x: i32, y: i32, solid: bool, ride: Option<i64>) -> Frame {
     desktop::move_to(hwnd(&window), x, y);
+    touchable(&window, &shared, solid);
+    look_around(ride)
+}
+
+/// The same while he sits still. Answers as soon as there is something to react to, or after `max` milliseconds.
+/// The mouse only counts after `min`, so moving it around does not keep him busy.
+#[tauri::command]
+async fn rest(window: WebviewWindow, solid: bool, ride: Option<i64>, min: u64, max: u64) -> Result<Frame, ()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        touchable(&window, &window.state::<Shared>(), solid);
+        let (start, first) = (Instant::now(), look_around(ride));
+        loop {
+            std::thread::sleep(Duration::from_millis(15));
+            let (now, spent) = (look_around(ride), start.elapsed().as_millis() as u64);
+            // Behind a fullscreen game or video there is nothing to do at all.
+            if window.state::<Shared>().is_away() && spent < 1000 {
+                continue;
+            }
+            let moved = (now.cx - first.cx).abs() + (now.cy - first.cy).abs() > 2;
+            if spent >= max.min(1000) || now.down != first.down || now.ride != first.ride || (moved && spent >= min) {
+                return now;
+            }
+        }
+    }).await.map_err(|_| ())
+}
+
+fn look_around(ride: Option<i64>) -> Frame {
+    let (cx, cy) = desktop::cursor();
+    Frame { cx, cy, down: desktop::primary_down(), ride: ride.and_then(desktop::window_rect) }
+}
+
+/// Clicks pass straight through everywhere except on him.
+fn touchable(window: &WebviewWindow, shared: &Shared, solid: bool) {
     let mut ghost = shared.ghost.lock().unwrap();
     if *ghost != Some(!solid) {
-        // Clicks pass straight through everywhere except on him.
         if window.set_ignore_cursor_events(!solid).is_ok() {
             *ghost = Some(!solid);
             if solid {
                 // Other programs keep invisible strips on top that would swallow the click.
-                desktop::raise(hwnd(&window));
+                desktop::raise(hwnd(window));
             }
         }
     }
-    let (cx, cy) = desktop::cursor();
-    Frame { cx, cy, down: desktop::primary_down(), ride: ride.and_then(desktop::window_rect) }
 }
 
 #[tauri::command]
@@ -330,7 +360,7 @@ fn main() {
         .manage(soul::Asleep::default())
         .manage(ears::Ears::default())
         .invoke_handler(tauri::generate_handler![
-            frame, world, ready, resize, take_focus, sync_menu, goodnight, load_settings, save_settings,
+            frame, rest, world, ready, resize, take_focus, sync_menu, goodnight, load_settings, save_settings,
             mind::mind_send, mind::mind_permit, mind::mind_stop, mind::mind_reset, mind::mind_wake, mind::mind_status, mind::mind_sign_in, mind::mind_keep,
             mind::mind_open_memory, mind::mind_past, mind::mind_brains, free::free_sign_in, free::free_forget, free::free_left,
             study::study_make, news::version, news::news_look, news::news_get, work::work_watching, work::work_watch, work::work_answer,
@@ -341,7 +371,7 @@ fn main() {
             soul::wakes_with_windows, soul::wake_with_windows, hands::snap_copy, ears::ears_level, ears::ears_open, ears::ears_close,
             sharp::ears_sharp, sharp::ears_get, key::talk_key,
             tune::tune_now, tune::tune_do, tune::volume, tune::volume_set,
-            pc::apps, pc::app_open, pc::site_open, pc::find_files, pc::found_open, pc::pc_show, pc::keep_picture,
+            pc::apps, pc::app_open, pc::site_open, pc::find_files, pc::found_open, pc::pc_show, pc::keep_picture, pc::tell_moon,
             pc::disk_look, pc::disk_show, pc::disk_clean
         ])
         .on_menu_event(|app, event| match event.id().as_ref() {

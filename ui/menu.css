@@ -98,3 +98,9 @@
 #menu .score b { font-size: 34px; line-height: 1.1; }
 #menu .score span { color: var(--soft); }
 #menu ul { margin: 0; padding: 2px 10px 4px 24px; } #menu li { margin: 3px 0; }
+
+/* His card of the week, and telling Moon something. */
+#menu .story { display: block; flex: none; width: 212px; height: auto; margin: 0 auto 2px; border-radius: 16px; box-shadow: 0 0 0 1.5px var(--line); }
+#menu textarea { box-sizing: border-box; width: 100%; flex: none; padding: 9px 12px 10px; border: 1.5px solid var(--line); border-radius: 13px; outline: none; resize: none; font: inherit; line-height: 1.4; color: var(--ink); background: var(--lift); user-select: text; scrollbar-width: thin; }
+#menu textarea:focus { border-color: var(--edge); }
+#menu textarea::placeholder { color: var(--soft); }

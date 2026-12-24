@@ -23,7 +23,7 @@ use windows_sys::Win32::{
     },
 };
 
-#[derive(Serialize, Clone, Copy)]
+#[derive(Serialize, Clone, Copy, PartialEq)]
 pub struct Rect {
     pub x: i32,
     pub y: i32,

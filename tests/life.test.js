@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Life, Stamina, WARDROBE, FLOWERS, fingerprint, opens, readDream, special } from '../ui/life.js';
+import { Life, Stamina, WARDROBE, FLOWERS, fingerprint, monday, opens, readDream, special } from '../ui/life.js';
 import { ask, dress, findCity, lookOutside, report, understand } from '../ui/weather.js';
 import { BREATHS, Ears, breath, play, round } from '../ui/games.js';
 import { scrapbook } from '../ui/scrapbook.js';
@@ -35,16 +35,19 @@ test('outfits are earned once, and the menu shows how far along you are', () => 
   for (const w of WARDROBE) assert.ok(LINES[w.id]?.length, `${w.id} has nothing to say`);
 });
 
-test('one outfit can only be opened with the secret code', () => {
+test('some outfits can only be opened with a secret code', () => {
   const l = new Life(null);
   Object.assign(l.stats, { pets: 9999, throws: 9999, trips: 9999, works: 9999, focus: 99999, chats: 9999, days: 9999, best: 9999, winter: true });
-  assert.ok(!l.earned().some((w) => w.id === 'special'));
-  assert.ok(l.wardrobe().some(([id, label, on]) => id === 'special' && label.includes('secret code') && !on));
-  // A made up code, because the real one is not written down anywhere in here.
-  const lock = fingerprint('pear7');
-  for (const t of ['pear7', 'Pear 7.', ' PEAR-7 ', 'the code is pear7', 'the secret code is: pear 7', 'password pear7']) assert.ok(opens(t, lock), t);
-  for (const t of ['', '...', 'pear', 'pear77', 'i ate pear7', 'pear7 please', 'x'.repeat(500)]) assert.ok(!opens(t, lock), t);
-  for (const t of ['', 'pear7', 'special', 'moon special', 'code', 'the code is']) assert.ok(!opens(t), t);
+  const coded = WARDROBE.filter((w) => w.lock);
+  assert.ok(coded.length >= 5 && new Set(coded.map((w) => w.lock)).size === coded.length);
+  assert.ok(!l.earned().some((w) => w.lock));
+  for (const c of coded) assert.ok(l.wardrobe().some(([id, label, on]) => id === c.id && label.includes('secret code') && !label.includes(c.name) && !on));
+  // Made up codes, because the real ones are not written down anywhere in here.
+  const lock = [{ id: 'moon' }, { id: 'special', lock: fingerprint('pear7') }, { id: 'dino', lock: fingerprint('plum') }];
+  assert.equal(opens('Plum!', lock), 'dino');
+  for (const t of ['pear7', 'Pear 7.', ' PEAR-7 ', 'the code is pear7', 'the secret code is: pear 7', 'password pear7']) assert.equal(opens(t, lock), 'special', t);
+  for (const t of ['', '...', 'pear', 'pear77', 'i ate pear7', 'pear7 please', 'x'.repeat(500)]) assert.equal(opens(t, lock), null, t);
+  for (const t of ['', 'pear7', 'special', 'moon special', 'code', 'the code is', 'undefined', ...WARDROBE.flatMap((w) => [w.id, w.name])]) assert.equal(opens(t), null, t);
   assert.ok(l.unlock('special'));
   assert.ok(!l.unlock('special'));
   assert.ok(l.has('special') && l.summary().includes('headphones'));
@@ -151,4 +154,11 @@ test('the scrapbook shows everything and lets nothing through', () => {
   assert.ok(html.includes('&lt;script&gt;') && !/<script|<img/.test(html));
   assert.ok(html.includes('days together') || html.includes('day together'));
   assert.ok(scrapbook(new Life(null), []).includes('i write when i sleep'));
+});
+
+test('no two things he says share a name', async () => {
+  const { readFileSync } = await import('node:fs');
+  const names = readFileSync(new URL('../ui/lines.js', import.meta.url), 'utf8').match(/^ {2}\w+(?=:)/gm);
+  assert.ok(names.length > 100);
+  assert.equal(new Set(names).size, names.length);
 });

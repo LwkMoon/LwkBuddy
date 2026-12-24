@@ -1,6 +1,7 @@
 // His own right-click menu. While it is open his window covers the whole screen, so a click
 // anywhere else closes it, like any other menu.
 import { drawBuddy, OUTFITS, REST } from './draw.js';
+import { WARDROBE } from './life.js';
 
 const { invoke } = window.__TAURI__.core;
 
@@ -16,6 +17,8 @@ const PATHS = {
   focus: 'M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM10 6v4l2.7 1.7',
   bell: 'M5 13.5V9a5 5 0 0 1 10 0v4.5l1.5 1.5h-13zM8.5 17.5h3',
   pocket: 'M4 3.5h12V11a6 6 0 0 1-12 0zM4 7h12',
+  heart: 'M10 16.500C3.500 12 2.500 9 3 7.200A3.600 3.600 0 0 1 10 6.500 3.600 3.600 0 0 1 17 7.200C17.500 9 16.500 12 10 16.500z',
+  week: 'M4 4.500h12v12H4zM4 8.500h12M7.500 2.800v3M12.500 2.800v3M7.500 13.500l1.800-2 1.500 1.300 2-2.300',
   card: 'M3 5h14v10H3zM12 5v10M14 8h1.5M14 10.5h1.5',
   shirt: 'M7 3.5 2.5 6l1.5 3.5 2-.7v8h8v-8l2 .7L17.5 6 13 3.5a3 3 0 0 1-6 0z',
   room: 'M3 9.5 10 3.5l7 6M5 8.5v8h10v-8M8.5 16.5v-4h3v4',
@@ -85,7 +88,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
 
     /** Something it shows has changed. */
     refresh() {
-      if (!menu.screen || !menu.page || panel.querySelector('input:active')) return;
+      if (!menu.screen || !menu.page || panel.querySelector('input:active, textarea:focus')) return;
       const spot = panel.querySelector('.body')?.scrollTop ?? 0, held = [...panel.querySelectorAll('button, input')].indexOf(document.activeElement);
       show(menu.page, menu.data, true);
       panel.querySelector('.body').scrollTop = spot;
@@ -153,10 +156,12 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       group(
         row('shirt', 'Outfits', turn('outfits'), { side: `${s.outfits.filter((o) => o[2]).length}/${s.outfits.length}`, more: true }),
         row('room', 'His room', turn('room'), { more: true }),
+        row('week', 'Your week with him', turn('week'), { more: true }),
         row('book', 'His scrapbook', act('scrapbook')),
         row('disk', 'What is eating my disk?', act('disk'))),
       group(
         row('gear', 'Habits and settings', turn('settings'), { more: true }),
+        row('heart', 'Tell Moon something', turn('tell'), { more: true }),
         row('bye', 'Say goodnight', () => { menu.close(); invoke('goodnight'); })),
     ]],
     play: () => ['Play', [group(
@@ -187,7 +192,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       s.free ? note(s.left) : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
       s.free ? note('Using your PC for you takes Claude Code. With the free brain he only sees what you hand him.') : choice('PC', 'access', s.access, [['none', 'Off'], ['look', 'Look'], ['ask', 'Ask'], ['full', 'Full']]),
       s.free ? null : note({ none: 'He only sees what you hand him.', look: 'He can find and read your files, and change nothing.', ask: 'He can do anything here, and asks you before he changes something.', full: 'He can read, change and run anything you could, without asking.' }[s.access]),
-      note(s.sky), group(row('book', 'Open his memory', act('memory'))),
+      note(s.sky), group(row('book', 'Open his memory', act('memory')), row('come', 'Meet him again', act('meet'))),
       group(row('', 'Tell me about new versions', act('updates', true), { on: s.updates }), row('card', `Version ${s.version}`, act('version'), { side: 'look now' }))]],
     mind: (s) => ['His brain', [
       note('He needs one to chat. Reminders, music, files, games and everything else work without.'),
@@ -203,10 +208,10 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       g.translate(72, 138); g.scale(0.84, 0.84);
       drawBuddy(g, { ...REST, lid: 0.1, mouth: earned ? 'cat' : 'flat' }, id, OUTFITS[id].glow);
       if (!earned) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = 'rgba(120,120,140,.38)'; g.fillRect(0, 0, 144, 144); }
-      // One of them asks for a code instead.
-      const code = !earned && id === 'special';
+      // Some of them ask for a code instead.
+      const code = !earned && WARDROBE.some((w) => w.id === id && w.lock);
       return el('button', { className: s.outfit === id ? 'on' : '', disabled: !earned && !code, title: label, onclick: code ? act('secret') : act(`outfit:${id}`, true) }, c, el('span', { textContent: label.replace(/^\?+\s*/, '') }));
-    }))]],
+    })), note('Got a secret code? Click any of the ones that ask for it. New codes are hidden in Moon\'s reels.')]],
   };
 
   // ---- Showing --------------------------------------------------------------
@@ -257,7 +262,8 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
 
   window.addEventListener('keydown', (e) => {
     if (!menu.screen) return;
-    const all = [...panel.querySelectorAll('button:enabled, input')], i = all.indexOf(document.activeElement);
+    if (document.activeElement?.tagName === 'TEXTAREA' && e.key !== 'Escape') return;
+    const all = [...panel.querySelectorAll('button:enabled, input, textarea')], i = all.indexOf(document.activeElement);
     if (e.key === 'Escape' || (e.key === 'ArrowLeft' && document.activeElement?.type !== 'range')) { if (trail.length) back(); else if (e.key === 'Escape') menu.close(); }
     else if (e.key === 'ArrowDown') all[(i + 1) % all.length]?.focus();
     else if (e.key === 'ArrowUp') all[(i <= 0 ? all.length : i) - 1]?.focus();

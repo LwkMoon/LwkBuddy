@@ -42,6 +42,7 @@ export class Buddy {
     this.tent = 0;
     this.wait = 3;
     this.emote = null;         // { pose, mood, until }
+    this.feltAt = -1;          // when his face last changed
     this.stay = false; this.quiet = false; this.drive = false;
     this.napAsked = false;
     this.keys = {};
@@ -76,6 +77,8 @@ export class Buddy {
     this.knocks = 0;           // times he still wants to knock on it
     this.breathing = null;     // when the breathing exercise started
     this.today = { pokes: 0, pets: 0, throws: 0 };
+    this.meeting = false;      // you two are just getting to know each other
+    this.carried = false;      // the window he sits on is being moved right now
   }
 
   // ---- Small helpers ------------------------------------------------------
@@ -85,7 +88,7 @@ export class Buddy {
   say(key, force = true) { this.events.push({ type: 'say', key, force }); }
   fx(name) { this.events.push({ type: 'fx', name }); }
   go(state) { this.state = state; this.t = 0; }
-  feel(pose, seconds, mood = null) { this.emote = { pose, mood, until: this.clock + seconds }; }
+  feel(pose, seconds, mood = null) { this.feltAt = this.clock; this.emote = { pose, mood, until: this.clock + seconds }; }
   get grounded() { return ['idle', 'walk', 'sleep', 'dizzy', 'peek', 'home', 'drive', 'away'].includes(this.state); }
 
   monitorAt(x, y) {
@@ -347,15 +350,30 @@ export class Buddy {
     this.feel(pose, 3600, mood);
   }
 
+  /** A side of the screen with no other screen behind it: -1 or 1. The nearest one if both are free. */
+  openSide() {
+    const m = this.monitor(), probe = this.floor() - 30 * this.k;
+    const free = [-1, 1].filter((s) => !this.monitorAt(s < 0 ? m.full.x - 5 : m.full.x + m.full.w + 5, probe)), near = this.x - m.work.x < m.work.w / 2 ? -1 : 1;
+    return free.includes(near) ? near : free[0] ?? near;
+  }
+
+  /** Comes walking in from the side, for the first time. */
+  enter() {
+    const m = this.monitor(), side = this.openSide(), to = clamp(this.x, m.work.x + m.work.w * 0.3, m.work.x + m.work.w * 0.7);
+    this.x = side < 0 ? m.full.x - 70 * this.k : m.full.x + m.full.w + 70 * this.k;
+    this.ground = { floor: true }; this.y = this.floor();
+    this.vx = 0; this.vy = 0; this.shock = 0; this.sink = 0; this.emote = null;
+    this.goal = { x: to, floor: true, out: true, brisk: true };
+    this.go('walk');
+  }
+
   /** Packs his bag and walks off the nearest side of the screen. */
   depart() {
     if (this.state === 'held') return;
     this.settle();
     this.leftFrom = this.x;
-    const m = this.monitor(), probe = this.floor() - 30 * this.k, w = m.work;
-    const free = [-1, 1].filter((s) => !this.monitorAt(s < 0 ? m.full.x - 5 : m.full.x + m.full.w + 5, probe));
-    const near = this.x - w.x < w.w / 2 ? -1 : 1;
-    this.side = free.includes(near) ? near : free[0] ?? near;
+    const m = this.monitor();
+    this.side = this.openSide();
     if (this.state === 'hang') this.letGo();
     this.goal = { x: this.side < 0 ? m.full.x - 80 * this.k : m.full.x + m.full.w + 80 * this.k, then: 'away', floor: true, out: true, brisk: true };
     if (this.state !== 'air') this.go('walk');
@@ -782,7 +800,7 @@ export class Buddy {
         break;
       case 'idle':
         this.wait -= dt;
-        if (this.chatting || this.attentive || this.listening || this.sleuth || this.asking || this.alert || this.lively || this.hungry || this.clock < this.fullAt) break;
+        if (this.chatting || this.attentive || this.meeting || this.listening || this.sleuth || this.asking || this.alert || this.lively || this.hungry || this.clock < this.fullAt) break;
         if (this.working && !this.emote && (this.nextTap -= dt) <= 0) {
           this.nextTap = this.range(9, 20);
           this.tapUntil = this.clock + this.range(1.6, 2.6);
@@ -961,6 +979,8 @@ export class Buddy {
     this.squash = clamp(this.squash + this.squashV * dt, -0.34, 0.3);
     this.mood = mood;
   }
+
+  get blinking() { return this.blinkT > 0; }
 
   /** The finished pose to draw. */
   look() {

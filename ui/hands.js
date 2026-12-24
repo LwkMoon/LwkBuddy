@@ -150,7 +150,7 @@ export function createHands({ buddy, speech, talk, settings, work, effects, save
       if (!here) return;
       if (settings.copies) watchCopies();
       if (clock.focus) guard(now);
-      else if (!buddy.quiet && !current && !talk.open && !speech.active && now - started > 12_000) notes(now);
+      else if (!buddy.quiet && !buddy.meeting && !current && !talk.open && !speech.active && now - started > 12_000) notes(now);
     },
 
     // ---- Feeding ------------------------------------------------------------
@@ -263,7 +263,8 @@ export function createHands({ buddy, speech, talk, settings, work, effects, save
 
   function showNext() {
     // Presents wait until you are there to see them.
-    if (alerts[0]?.party && (buddy.guard || buddy.hiding || buddy.world.idle_ms > MIN)) return;
+    if (alerts[0]?.party && (buddy.guard || buddy.hiding || buddy.attentive || buddy.world.idle_ms > MIN)) return;
+    if (buddy.meeting) return; // first things first
     if (current || !alerts.length || talk.waiting || looking || buddy.state === 'held' || document.querySelector('#ask').classList.contains('on')) return;
     current = alerts.shift();
     if (current.ring) { if (!buddy.quiet) invoke('ring'); effects.add('bell'); }

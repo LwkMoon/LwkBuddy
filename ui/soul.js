@@ -1,7 +1,7 @@
 // His life of his own: dreams and the diary, the weather, his plant, outfits, music, games and small worries.
 import { FACES } from './chat.js';
 import { play, round, breath, Ears } from './games.js';
-import { Life, Stamina, opens, readDream, special } from './life.js';
+import { Life, Stamina, WARDROBE, opens, readDream, special } from './life.js';
 import { line } from './lines.js';
 import { scrapbook } from './scrapbook.js';
 import { ask, dress, findCity, lookOutside, report } from './weather.js';
@@ -30,6 +30,7 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
   const soul = {
     get life() { return life; },
     get busy() { return buddy.breathing !== null; },
+    get ready() { return loaded; },
 
     async start() {
       const [l, d, w] = await Promise.all([invoke('store_load', { name: 'life' }), invoke('store_load', { name: 'diary' }), invoke('wakes_with_windows')]);
@@ -62,7 +63,9 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
     /** Something small to mention when there is a quiet moment. */
     later,
     keep,
-    heard() { life.count('songs'); keep(); },
+    heard(song) { life.count('songs'); life.heard(song); keep(); },
+    /** The first try at a quiz question. */
+    quizzed(right) { life.tally('asked'); if (right) life.tally('right'); keep(); },
 
     /** Something his brain decided to do. He already said something about it himself. */
     perform(type) { game({ type }); },
@@ -82,16 +85,18 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
       return true;
     },
 
-    /** The code for the outfit you can't earn. Null when this was not about that. */
+    /** A code for one of the outfits you can't earn. Null when this was not about that. */
     secret(text) {
       const guess = Date.now() - askedCode < 2 * MIN && text.trim().split(/\s+/).length < 4;
       askedCode = 0;
-      if (opens(text)) {
-        const first = life.unlock('special');
+      const id = opens(text);
+      if (id) {
+        const first = life.unlock(id);
         if (first) { keep(); effects.add('confetti'); }
-        wear('special'); save();
+        wear(id); save();
         buddy.feel(first ? GIFT : FACES.proud, 7);
-        return line(first ? 'unlocked' : 'special');
+        if (!first) return line(id);
+        return id === 'special' ? line('unlocked') : line('codeYes', Math.random, { x: WARDROBE.find((w) => w.id === id).name.toLowerCase() });
       }
       if (!guess) return null;
       askedCode = Date.now();
@@ -133,7 +138,7 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
 
     found(seconds) {
       const g = life.games, best = !g.best || seconds < g.best;
-      g.found += 1; if (best) g.best = seconds;
+      g.found += 1; life.tally('found'); if (best) g.best = seconds;
       keep();
       face(best ? 'surprised' : 'laugh');
       say(line(best && g.found > 1 ? 'hideBest' : 'hideFound', Math.random, { x: String(seconds) }));
@@ -196,7 +201,7 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
 
   // ---- Small things to mention -----------------------------------------------
 
-  const free = () => !buddy.quiet && !buddy.guard && !buddy.hiding && !soul.busy && !talk.open && !speech.active && !hands().busy && !hands().looking
+  const free = () => !buddy.meeting && !buddy.quiet && !buddy.guard && !buddy.hiding && !soul.busy && !talk.open && !speech.active && !hands().busy && !hands().looking
     && !sidekick().asking && ['idle', 'walk', 'peek'].includes(buddy.state);
 
   function mention(now) {

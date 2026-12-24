@@ -142,6 +142,7 @@ export function createStudy({ buddy, speech, talk, settings, effects, menu, soul
     const { card, again } = run.list[run.i], right = i === card.answer;
     run.picked = i;
     cards.mark(card, right, again);
+    if (!again) soul().quizzed(right);
     if (right && !again) run.first += 1;
     // What you got wrong comes around once more before the end.
     if (!right && !again) run.list.push({ card, again: true });

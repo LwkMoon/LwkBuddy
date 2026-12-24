@@ -1,0 +1,11 @@
+name: Tell Moon something
+description: An idea, something that bugs you, or just hi. No template to fill in, only one box.
+title: "Feedback: "
+body:
+  - type: textarea
+    id: words
+    attributes:
+      label: What do you want to say?
+      placeholder: he should wear a tiny hat
+    validations:
+      required: true

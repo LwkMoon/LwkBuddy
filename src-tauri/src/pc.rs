@@ -60,6 +60,22 @@ pub fn apps() -> Vec<String> {
     names
 }
 
+/// Opens a place where you can tell Moon something, with your words already in it where that is possible.
+/// Nothing is sent from here: you still press send there yourself.
+#[tauri::command]
+pub fn tell_moon(place: String, words: String) -> bool {
+    explorer(told(&place, &words).as_ref())
+}
+
+fn told(place: &str, words: &str) -> String {
+    if place == "dm" {
+        return "https://ig.me/m/lwk.devv".into();
+    }
+    // A link can only be so long.
+    let words: String = words.chars().take(900).flat_map(|c| c.to_string().into_bytes()).map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    format!("https://github.com/LwkMoon/LwkBuddy/issues/new?template=feedback.yml&words={words}")
+}
+
 fn explorer(arg: &std::ffi::OsStr) -> bool {
     Command::new("explorer.exe").arg(arg).spawn().is_ok()
 }
@@ -209,6 +225,7 @@ pub fn keep_picture(app: AppHandle, request: Request<'_>) -> Result<Found, Strin
     let kind = request.headers().get("kind").and_then(|v| v.to_str().ok()).unwrap_or("");
     let (folder, ext) = match kind {
         "shot" => ("Screenshots", "png"),
+        "card" => ("LwkBuddy", "png"),
         "gif" => ("LwkBuddy", "gif"),
         "mp4" => ("LwkBuddy", "mp4"),
         "webm" => ("LwkBuddy", "webm"),
@@ -528,6 +545,8 @@ mod tests {
         assert!(!app_open(9999) && !found_open(9999, false) && !disk_show(9999) && disk_clean(9999).is_none());
         assert!(plain_site("youtube.com") && plain_site("github.com/LwkMoon"));
         for bad in ["", "youtube", "a b.com", "x.com?q=1", "x.com:80", "file:///c", "\\\\x.com", "user@x.com", ".com"] { assert!(!plain_site(bad), "{bad}"); }
+        assert_eq!(told("dm", "hi"), "https://ig.me/m/lwk.devv");
+        assert!(told("git", "add a hat & \"é\"\n#1").ends_with("&words=add%20a%20hat%20%26%20%22%C3%A9%22%0A%231"));
         assert!(harmless(Path::new("a.PDF")) && !harmless(Path::new("a.pdf.exe")) && !harmless(Path::new("a.lnk")));
     }
 

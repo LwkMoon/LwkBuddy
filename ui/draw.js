@@ -81,6 +81,31 @@ export const OUTFITS = {
     skin: ['#fdf8ee', '#e9dcc6', '#b9a686'], outline: '#f8dfa8', line: '#17130e', eye: ['#0b0806', '#2e1c08', '#f4c877'],
     blush: '255,140,170', ears: false, phones: ['#f4c877', '#c98528'],
   },
+  // The ones that open with a code from a reel.
+  berry: {
+    glow: [255, 150, 165],
+    cloth: ['#ff8a95', '#f4596b', '#cf3850'], fold: 'rgba(130,20,45,.35)', inside: ['#7a2236', '#a83c50'],
+    skin: ['#fffaf0', '#f9edda', '#e4cfb4'], outline: '#7a2236', line: '#7a2236', eye: ['#2b1216', '#4a1a22', '#e2616f'],
+    blush: '255,120,130', ears: 'leaf', seeds: '#ffeeb0',
+  },
+  astro: {
+    glow: [150, 205, 255],
+    cloth: ['#ffffff', '#e8edf5', '#bcc7d8'], fold: 'rgba(80,100,135,.4)', inside: ['#10162e', '#26325c'],
+    skin: ['#fffaf0', '#f9edda', '#e4cfb4'], outline: '#46536e', line: '#46536e', eye: ['#0d1322', '#1d2a4a', '#6fb4ff'],
+    blush: '255,145,150', ears: 'antenna', suit: '#ff8b45',
+  },
+  dino: {
+    glow: [140, 230, 180],
+    cloth: ['#8fdcae', '#55bd85', '#338f61'], fold: 'rgba(15,80,50,.38)', inside: ['#1f5a3e', '#317a56'],
+    skin: ['#fffaf0', '#f9edda', '#e4cfb4'], outline: '#1f5a3e', line: '#1f5a3e', eye: ['#10241a', '#1c4030', '#55bd85'],
+    blush: '247,150,150', ears: 'spikes', belly: '#f6f0c4', spikes: ['#ffcf6b', '#f49a3c'], teeth: true,
+  },
+  glitch: {
+    glow: [120, 240, 255],
+    cloth: ['#33323f', '#201f29', '#121118'], fold: 'rgba(170,175,215,.26)', inside: ['#0a0a10', '#1a1a26'],
+    skin: ['#fdfbff', '#e6e1f0', '#b7b0cb'], outline: '#f4f6ff', line: '#0b0b11', eye: ['#08080d', '#10304a', '#35e9ff'],
+    blush: '255,90,190', ears: 'cat', inner: '#ff3fae', split: ['#29e6ff', '#ff2fa8'],
+  },
 };
 
 export const REST = {
@@ -327,6 +352,7 @@ function drawBody(ctx, p, theme, glow) {
 }
 
 function drawCollar(ctx, p, theme, glow) {
+  if (theme.suit) return;
   if (theme.ears) {
     ctx.lineCap = 'round';
     for (const s of [-1, 1]) {
@@ -615,7 +641,8 @@ function drawTools(ctx, p, theme) {
 
 /** What he has been shown, so he can hold up a little photo of it. */
 let photo = null;
-export function setPhoto(canvas) { photo = canvas; }
+export function setPhoto(canvas) { photo = canvas; setPhoto.count += 1; }
+setPhoto.count = 0;
 
 function drawProp(ctx, p, glow) {
   if (!p.prop) return;
@@ -710,6 +737,12 @@ export function drawBuddy(ctx, p, outfit = 'moon', tint = null) {
   sleeves.addPath(sleevePath(-1, p.lhx, p.lhy), body);
   sleeves.addPath(sleevePath(1, p.rhx, p.rhy), body);
   halo(ctx, shape, glow, p.glow);
+  if (theme.split) for (const [i, c] of theme.split.entries()) {
+    // Two colours that slipped to the sides.
+    ctx.save(); ctx.translate(i ? 3.4 : -3.4, i ? 0.8 : -0.8);
+    ctx.globalAlpha = 0.85; ctx.strokeStyle = c; ctx.lineWidth = 3.4; ctx.stroke(shape);
+    ctx.restore();
+  }
   ctx.strokeStyle = theme.outline;
   ctx.lineWidth = theme.ears ? 3 : 4;
   ctx.stroke(shape);

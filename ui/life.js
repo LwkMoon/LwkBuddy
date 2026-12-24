@@ -5,6 +5,8 @@ const HOUR = 3_600_000, MIN = 60_000;
 export const day = (at) => new Date(at).toLocaleDateString('en-CA');
 const whole = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
 
+const CODE = { need: () => [0, 1], how: 'say the secret code' };
+
 /** Outfits and what it takes to earn them. The first two are his from the start. */
 export const WARDROBE = [
   { id: 'moon', name: 'Moon cloak' },
@@ -16,7 +18,12 @@ export const WARDROBE = [
   { id: 'stars', name: 'Starry cloak', need: (s) => [Math.floor(s.focus / 60), 5], how: 'focus for 5 hours' },
   { id: 'royal', name: 'Royal cloak', need: (s) => [s.best, 7], how: 'see him 7 days in a row' },
   { id: 'snow', name: 'Snow cloak', need: (s) => [s.winter ? 1 : 0, 1], how: 'be here in winter' },
-  { id: 'special', name: 'Moon Special', need: () => [0, 1], how: 'say the secret code' },
+  // These can't be earned, only opened. `lock` is the fingerprint of the code.
+  { id: 'special', name: 'Moon Special', ...CODE, lock: '299tohraspx' },
+  { id: 'berry', name: 'Strawberry hoodie', ...CODE, lock: '23dbp8we3iw' },
+  { id: 'astro', name: 'Tiny astronaut', ...CODE, lock: '7sv2q4r3f5' },
+  { id: 'dino', name: 'Dino hoodie', ...CODE, lock: '1wjsiy9ci8a' },
+  { id: 'glitch', name: 'Glitch', ...CODE, lock: '1r8w25vonha' },
 ];
 
 /** A fingerprint of a text, so a secret can be checked without being written down here. */
@@ -31,11 +38,12 @@ export function fingerprint(text) {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
-const LOCK = '299tohraspx';
-/** Is this the secret code? Typed or said out loud, with or without "the code is". */
-export function opens(text, lock = LOCK) {
+/** Which outfit does this code open? Typed or said out loud, with or without "the code is". Null when it is no code. */
+export function opens(text, outfits = WARDROBE) {
   const said = text.toLowerCase().replace(/^\s*(?:the |my )?(?:secret )?(?:code|password)(?: is)?:? /, '').replace(/[^\p{L}\p{N}]/gu, '');
-  return said !== '' && said.length < 40 && fingerprint(said) === lock;
+  if (!said || said.length >= 40) return null;
+  const print = fingerprint(said);
+  return outfits.find((o) => o.lock === print)?.id ?? null;
 }
 
 export const FLOWERS = {
@@ -60,6 +68,27 @@ export const THINGS = [
 const GROWN = 240;                                  // focus minutes from seed to flower
 const STAGES = [[240, 'in full bloom'], [150, 'has a bud'], [75, 'getting leafy'], [20, 'a tiny sprout'], [0, 'a seed']];
 
+/** The Monday of the week this moment is in. */
+export function monday(now) {
+  const d = new Date(now);
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return day(d);
+}
+
+const WEEKLY = ['days', 'focus', 'pokes', 'pets', 'throws', 'works', 'chats', 'meals', 'trips', 'found', 'right', 'asked'];
+
+/** One week of numbers. Reads a saved one without trusting it. */
+function week(from, saved = {}) {
+  const w = { from, told: saved.told === true, songs: {} };
+  for (const k of WEEKLY) w[k] = whole(saved[k]);
+  if (saved.songs && typeof saved.songs === 'object') for (const [name, n] of Object.entries(saved.songs).slice(0, 300)) if (whole(n)) w.songs[name] = n;
+  return w;
+}
+const readWeek = (w) => (/^\d{4}-\d\d-\d\d$/.test(w?.from) ? week(w.from, w) : null);
+/** Is there anything to show for it? */
+const worthIt = (w) => !!w && w.days > 1 && (WEEKLY.some((k) => k !== 'days' && w[k] > 0) || Object.keys(w.songs).length > 0);
+
 export class Life {
   constructor(saved, random = Math.random) {
     const s = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
@@ -79,11 +108,13 @@ export class Life {
     this.dreamt = whole(s.dreamt);                   // when he last dreamt
     this.tried = 0;
     this.fresh = whole(s.fresh);                     // things that happened since
+    this.week = readWeek(s.week) ?? week('');        // this week in numbers, and the one before
+    this.past = readWeek(s.past);
   }
 
   save() {
-    const { born, stats, last, owned, plant, garden, games, things, away, lines, dream, dreamt, fresh } = this;
-    return { born, stats, last, owned, plant, garden, games, things, away, lines, dream, dreamt, fresh };
+    const { born, stats, last, owned, plant, garden, games, things, away, lines, dream, dreamt, fresh, week: w, past } = this;
+    return { born, stats, last, owned, plant, garden, games, things, away, lines, dream, dreamt, fresh, week: w, past };
   }
 
   /** You are here today. Returns true the first time each day. */
@@ -94,6 +125,7 @@ export class Life {
     this.stats.streak = this.last === day(now - 24 * HOUR) ? this.stats.streak + 1 : 1;
     this.stats.best = Math.max(this.stats.best, this.stats.streak);
     this.stats.days += 1;
+    this.tally('days', 1, now);
     this.last = today;
     if ([11, 0, 1].includes(new Date(now).getMonth())) this.stats.winter = true;
     return true;
@@ -101,7 +133,41 @@ export class Life {
 
   count(what, n = 1) {
     this.stats[what] += n;
+    if (WEEKLY.includes(what)) this.tally(what, n);
     if (['chats', 'trips', 'works', 'meals'].includes(what)) this.fresh += n;
+  }
+
+  // ---- The week -------------------------------------------------------------
+
+  /** This week. Starts over every Monday and keeps the one before. */
+  current(now = Date.now()) {
+    const from = monday(now);
+    if (this.week.from !== from) {
+      if (worthIt(this.week)) this.past = this.week;
+      this.week = week(from);
+    }
+    return this.week;
+  }
+
+  tally(what, n = 1, now = Date.now()) { this.current(now)[what] += n; }
+
+  heard(song, now = Date.now()) {
+    const { songs } = this.current(now);
+    songs[song] = (songs[song] ?? 0) + 1;
+  }
+
+  /** The week he should show you now: this one from Sunday noon on, or the last one if you missed it. */
+  weekDue(now = Date.now()) {
+    const w = this.current(now), d = new Date(now);
+    if (d.getDay() === 0 && d.getHours() >= 12 && !w.told && worthIt(w)) return w;
+    const p = this.past;
+    return p && !p.told && now - new Date(`${p.from}T12:00`) < 14 * 24 * HOUR ? p : null;
+  }
+
+  /** The week to look at whenever you ask for it. */
+  weekNow(now = Date.now()) {
+    const w = this.current(now);
+    return worthIt(w) || !this.past ? w : this.past;
   }
 
   // ---- Outfits --------------------------------------------------------------
@@ -168,6 +234,7 @@ export class Life {
     const before = this.stage;
     this.plant.minutes += minutes; this.plant.at = now;
     this.stats.focus += minutes; this.fresh += 1;
+    this.tally('focus', minutes, now);
     if (this.plant.minutes >= GROWN) { this.garden.push({ kind: this.plant.kind, day: day(now) }); return 'bloom'; }
     return this.stage !== before ? 'grew' : null;
   }
@@ -208,7 +275,7 @@ export class Life {
   summary(now = Date.now()) {
     const s = this.stats, out = [];
     if (s.days > 1) out.push(`you have known them for ${s.days} days`);
-    const extra = this.owned.map((id) => ({ stars: 'starry', special: 'special (black and gold, with headphones, opened with a secret code)' }[id] ?? id));
+    const extra = this.owned.map((id) => ({ stars: 'starry', special: 'special (black and gold, with headphones, opened with a secret code)', berry: 'berry (strawberry hoodie, secret code)', astro: 'astro (tiny space suit, secret code)', dino: 'dino (green, spikes and teeth, secret code)', glitch: 'glitch (black with neon, secret code)' }[id] ?? id));
     if (extra.length) out.push(`outfits you earned: ${extra.join(', ')}`);
     if (this.plant) out.push(`your plant, fed by their focus time, is ${this.thirsty(now) ? 'droopy and thirsty' : this.stage}`);
     if (this.garden.length) out.push(`flowers in your garden: ${this.garden.length}`);

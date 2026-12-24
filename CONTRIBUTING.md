@@ -22,6 +22,8 @@ Most things can be tried without building at all. Run `python -m http.server` in
 | `ui/talk.js`, `src-tauri/src/mind.rs`, `free.rs` | Chatting, with Claude Code or the free brain |
 | `ui/study.js`, `cards.js`, `src-tauri/src/study.rs` | Quizzes, and when each question comes back |
 | `ui/news.js`, `src-tauri/src/news.rs` | Newer versions. A release needs both files from `sh build.sh setup`, and `docs/new.txt` says what is new |
+| `ui/meet.js`, `ui/week.js`, `ui/tell.js` | The first meeting, the card of the week, and telling Moon something |
+| `ui/pace.js` | When he needs a new picture. This is what keeps him light |
 | `ui/skills.js`, `ui/wants.js` | Plain requests he understands by himself |
 | `src-tauri/src/ears.rs`, `sharp.rs`, `key.rs` | The microphone, turning speech into words, and the talk key |
 | `src-tauri/src/desktop.rs` | Windows, monitors and the cursor |
