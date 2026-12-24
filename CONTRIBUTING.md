@@ -19,7 +19,9 @@ Most things can be tried without building at all. Run `python -m http.server` in
 | `ui/brain.js` | What he decides to do. No drawing and no Windows in here, so it can be tested |
 | `ui/draw.js`, `extras.js`, `room.js`, `fx.js` | How he looks. Everything is drawn in code, there are no image files |
 | `ui/main.js` | Joins him to the real desktop |
-| `ui/talk.js`, `src-tauri/src/mind.rs` | Chatting |
+| `ui/talk.js`, `src-tauri/src/mind.rs`, `free.rs` | Chatting, with Claude Code or the free brain |
+| `ui/study.js`, `cards.js`, `src-tauri/src/study.rs` | Quizzes, and when each question comes back |
+| `ui/news.js`, `src-tauri/src/news.rs` | Newer versions. A release needs both files from `sh build.sh setup`, and `docs/new.txt` says what is new |
 | `ui/skills.js`, `ui/wants.js` | Plain requests he understands by himself |
 | `src-tauri/src/ears.rs`, `sharp.rs`, `key.rs` | The microphone, turning speech into words, and the talk key |
 | `src-tauri/src/desktop.rs` | Windows, monitors and the cursor |

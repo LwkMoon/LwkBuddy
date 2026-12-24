@@ -68,7 +68,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
 
     summary() {
       // Only when he may read them anyway.
-      const seen = files.length && settings.access !== 'none' ? ` your last file search found: ${files.slice(0, 5).map((f) => `${f.folder}\\${f.name}`).join(' ; ')} (~ is their user folder).` : '';
+      const seen = files.length && talk.access !== 'none' ? ` your last file search found: ${files.slice(0, 5).map((f) => `${f.folder}\\${f.name}`).join(' ; ')} (~ is their user folder).` : '';
       return (settings.songs === false ? '' : taste.summary()) + seen;
     },
 
@@ -226,7 +226,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
   async function find(w) {
     files = await invoke('find_files', { want: { words: w.words, exts: w.exts, from: w.from, to: w.to } }) ?? [];
     // With access to this PC his brain can look further than the names.
-    if (!files.length) return settings.access !== 'none' || w.kind === 'book' ? null : line('foundNone', Math.random, { x: w.kind });
+    if (!files.length) return talk.access !== 'none' || w.kind === 'book' ? null : line('foundNone', Math.random, { x: w.kind });
     found = line(files.length === 1 ? 'foundOne' : 'found', Math.random, { x: String(files.length) });
     setTimeout(() => { if (talk.waiting) return; talk.end(); menu().open('found'); }, 900);
     return found;
@@ -334,7 +334,7 @@ export function createSkills({ buddy, speech, talk, settings, effects, menu, sou
     if (buddy.state === 'walk' || buddy.state === 'peek') { buddy.goal = null; buddy.sink = 0; buddy.go('idle'); }
     buddy.listening = true;
     speech.listen();
-    if (!talk.signedOut) invoke('mind_wake', { model: settings.brain, access: settings.access }).catch(console.error); // so the answer comes sooner
+    if (!talk.signedOut) invoke('mind_wake', talk.brain()).catch(console.error); // so the answer comes sooner
     const heights = [0, 0, 0, 0, 0];
     while (buddy.listening && speech.hearing) {
       heights.push(await invoke('ears_level') ?? 0); heights.shift();

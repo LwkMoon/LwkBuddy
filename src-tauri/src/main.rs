@@ -2,15 +2,18 @@
 
 mod desktop;
 mod ears;
+mod free;
 mod hands;
 mod home;
 mod hooks;
 mod key;
 mod mind;
+mod news;
 mod parse;
 mod pc;
 mod sharp;
 mod soul;
+mod study;
 mod tune;
 mod work;
 
@@ -41,6 +44,8 @@ struct MenuState {
     quiet: bool,
     talking: bool,
     signed_out: bool,
+    /// Thinks with the free brain instead of Claude Code.
+    free: bool,
     watching: bool,
     /// Remembers recent copies while he runs.
     copies: bool,
@@ -234,9 +239,10 @@ fn build_menu(app: &AppHandle, s: &MenuState) -> tauri::Result<Menu<Wry>> {
         .item(&pick("size:large", "Large", s.size == "large")?)
         .build()?;
     let brain = SubmenuBuilder::new(app, "Brain")
-        .item(&pick("brain:haiku", "Quick (uses the least)", s.brain == "haiku")?)
-        .item(&pick("brain:sonnet", "Smart", s.brain != "haiku" && s.brain != "opus")?)
-        .item(&pick("brain:opus", "Deep (uses the most)", s.brain == "opus")?)
+        .item(&pick("mind:free", "Free (OpenRouter)", s.free)?)
+        .item(&pick("brain:haiku", "Claude, quick (uses the least)", !s.free && s.brain == "haiku")?)
+        .item(&pick("brain:sonnet", "Claude, smart", !s.free && s.brain != "haiku" && s.brain != "opus")?)
+        .item(&pick("brain:opus", "Claude, deep (uses the most)", !s.free && s.brain == "opus")?)
         .build()?;
     let list = |title: &str, items: &[(String, String)], none: &str| {
         let mut sub = SubmenuBuilder::new(app, title);
@@ -266,7 +272,7 @@ fn build_menu(app: &AppHandle, s: &MenuState) -> tauri::Result<Menu<Wry>> {
     let postcards = list("Postcards", &s.postcards, "None. Tell him: go find the best...")?.build()?;
     let mut menu = MenuBuilder::new(app);
     if s.signed_out {
-        menu = menu.text("signin", "Sign in to wake up his brain");
+        menu = menu.text("offer", "Get him a brain");
     }
     menu.text("talk", if s.talking { "Stop talking\tCtrl+Alt+T" } else { "Talk to him\tCtrl+Alt+T" })
         .text("look", "Show him something\tCtrl+Alt+G")
@@ -276,6 +282,7 @@ fn build_menu(app: &AppHandle, s: &MenuState) -> tauri::Result<Menu<Wry>> {
         .text("sleep", if s.asleep { "Wake up" } else { "Take a nap" })
         .separator()
         .item(&focus)
+        .text("study", "Study buddy")
         .item(&reminders)
         .item(&pockets)
         .item(&postcards)
@@ -316,6 +323,7 @@ fn main() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(Shared::default())
         .manage(mind::Mind::default())
+        .manage(free::Free::default())
         .manage(work::Desk::default())
         .manage(hands::Glass::default())
         .manage(hands::Trip::default())
@@ -324,7 +332,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             frame, world, ready, resize, take_focus, sync_menu, goodnight, load_settings, save_settings,
             mind::mind_send, mind::mind_permit, mind::mind_stop, mind::mind_reset, mind::mind_wake, mind::mind_status, mind::mind_sign_in, mind::mind_keep,
-            mind::mind_open_memory, mind::mind_past, work::work_watching, work::work_watch, work::work_answer,
+            mind::mind_open_memory, mind::mind_past, mind::mind_brains, free::free_sign_in, free::free_forget, free::free_left,
+            study::study_make, news::version, news::news_look, news::news_get, work::work_watching, work::work_watch, work::work_answer,
             hands::store_load, hands::store_save, hands::taste, hands::bite, hands::snap, hands::crop, hands::snap_forget,
             hands::copies, hands::copied, hands::copy_back, hands::distraction, hands::ring, hands::project_state,
             hands::trip_start, hands::trip_stop, hands::postcard_keep, hands::postcard_list, hands::postcard_open,
@@ -376,6 +385,7 @@ fn main() {
 
             work::listen(handle.clone(), app.state::<work::Desk>().inner().clone());
             std::thread::spawn(work::keep_linked);
+            std::thread::spawn(news::tidy_up);
             std::thread::spawn(soul::keep_listening);
             let keys = handle.clone();
             std::thread::spawn(move || key::watch(keys));
@@ -401,6 +411,7 @@ fn main() {
         .expect("LwkBuddy could not start")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                app.state::<free::Free>().hush();
                 app.state::<mind::Mind>().shut_down();
                 app.state::<hands::Trip>().cancel();
             }

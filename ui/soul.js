@@ -84,7 +84,7 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
 
     /** The code for the outfit you can't earn. Null when this was not about that. */
     secret(text) {
-      const guess = Date.now() - askedCode < 2 * MIN && text.trim().split(/\s+/).length < 3;
+      const guess = Date.now() - askedCode < 2 * MIN && text.trim().split(/\s+/).length < 4;
       askedCode = 0;
       if (opens(text)) {
         const first = life.unlock('special');
@@ -254,7 +254,7 @@ export function createSoul({ buddy, speech, talk, settings, effects, hands, side
     try {
       const date = new Date(now - 5 * HOUR).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
       const notes = `Your notes about ${date}:${life.summary(now)}${hands().dayNote()}`;
-      const raw = await invoke('dream', { notes, chats: Math.min(40, Math.max(6, life.fresh)), model: settings.brain === 'opus' ? 'sonnet' : settings.brain });
+      const raw = await invoke('dream', { notes, chats: Math.min(40, Math.max(6, life.fresh)), model: talk.free ? 'free' : settings.brain === 'opus' ? 'sonnet' : settings.brain });
       const d = readDream(raw), page = life.dreamed(d, now);
       if (page) { diary = [...diary, page].slice(-400); invoke('store_save', { name: 'diary', value: diary }).catch(console.error); }
       if (d?.memory.length) await invoke('memory_tidy', { facts: d.memory });

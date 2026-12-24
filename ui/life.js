@@ -31,7 +31,7 @@ export function fingerprint(text) {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
-const LOCK = '1xhqbv04wtv';
+const LOCK = '299tohraspx';
 /** Is this the secret code? Typed or said out loud, with or without "the code is". */
 export function opens(text, lock = LOCK) {
   const said = text.toLowerCase().replace(/^\s*(?:the |my )?(?:secret )?(?:code|password)(?: is)?:? /, '').replace(/[^\p{L}\p{N}]/gu, '');

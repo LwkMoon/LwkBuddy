@@ -2,17 +2,15 @@
 
 use crate::{
     hands::write_whole,
-    mind::{clip, command, find_claude, folder, NO_WINDOW, PERSONA},
+    mind::{clip, folder, think, PERSONA},
 };
 use serde::Serialize;
 use serde_json::Value;
 use std::{
     ffi::c_void,
     fs,
-    io::{BufRead, BufReader, Write},
-    os::windows::process::CommandExt,
     path::Path,
-    process::{Command, Stdio},
+    process::Command,
     ptr::null_mut,
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
@@ -50,14 +48,7 @@ fn facts(memory: &str) -> Vec<&str> {
 /// One quiet thought with no tools. Returns his raw answer, which the page checks before using.
 #[tauri::command(async)]
 pub fn dream(asleep: State<Asleep>, notes: String, chats: usize, model: String) -> Result<String, String> {
-    let model = if matches!(model.as_str(), "haiku" | "opus") { model } else { "sonnet".into() };
-    let exe = find_claude().ok_or("missing")?;
     let home = folder().ok_or("missing")?;
-    let room = home.join("mind");
-    fs::create_dir_all(&room).map_err(|e| e.to_string())?;
-    let prompt = room.join("dream.md");
-    fs::write(&prompt, format!("{PERSONA}\n{DREAM}")).map_err(|e| e.to_string())?;
-
     let memory = fs::read_to_string(home.join("memory.md")).unwrap_or_default();
     let log = fs::read_to_string(home.join("chat.jsonl")).unwrap_or_default();
     let lines: Vec<&str> = log.lines().collect();
@@ -78,41 +69,7 @@ pub fn dream(asleep: State<Asleep>, notes: String, chats: usize, model: String) 
     );
     *asleep.0.lock().unwrap() = tidy.then_some(memory);
 
-    let mut child = command(&exe)
-        .args(["-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--safe-mode", "--strict-mcp-config"])
-        .args(["--tools", "", "--effort", "low", "--model", &model, "--system-prompt-file"])
-        .arg(&prompt)
-        .current_dir(&room)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(NO_WINDOW)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    child.stdin.take().ok_or("no stdin")?.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-    let stdout = child.stdout.take().ok_or("no stdout")?;
-    let (done, wait) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let last = BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-            .filter_map(|l| serde_json::from_str::<Value>(&l).ok())
-            .find(|v| v["type"] == "result");
-        let _ = done.send(last);
-    });
-    let answer = wait.recv_timeout(DREAM_TIME);
-    // He leaves by himself when he is done. Cutting him off could spoil your sign-in.
-    for _ in 0..100 {
-        if !matches!(child.try_wait(), Ok(None)) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    let v = answer.map_err(|_| "timed out")?.ok_or("stopped")?;
-    let said = v["result"].as_str().unwrap_or("").to_string();
-    if v["is_error"].as_bool().unwrap_or(false) { Err(said) } else { Ok(said) }
+    think("dream.md", &format!("{PERSONA}\n{DREAM}"), &text, Vec::new(), &model, false, DREAM_TIME)
 }
 
 /// Is a tidied list safe to use in place of the old one?

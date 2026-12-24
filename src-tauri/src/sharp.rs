@@ -14,10 +14,10 @@ use std::{
 use tauri::{AppHandle, Emitter};
 use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
 
-struct Piece {
-    url: &'static str,
-    size: u64,
-    sha: &'static str,
+pub struct Piece<'a> {
+    pub url: &'a str,
+    pub size: u64,
+    pub sha: &'a str,
 }
 
 const PROGRAM: Piece = Piece {
@@ -153,7 +153,7 @@ pub async fn ears_get(app: AppHandle) -> Result<(), String> {
     done.map_err(|e| e.to_string())?
 }
 
-fn system(name: &str) -> PathBuf {
+pub fn system(name: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32").join(name)
 }
 
@@ -185,7 +185,7 @@ fn fetch(to: &Path, program: &Piece, model: &Piece, progress: impl Fn(u32)) -> R
     result
 }
 
-fn download(piece: &Piece, to: &Path, progress: impl Fn(u64)) -> Result<(), String> {
+pub fn download(piece: &Piece, to: &Path, progress: impl Fn(u64)) -> Result<(), String> {
     let mut curl = Command::new(system("curl.exe"))
         .args(["-L", "--fail", "--silent", "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "60", "-o"]).arg(to).arg(piece.url)
         .creation_flags(NO_WINDOW).spawn().map_err(|e| e.to_string())?;
@@ -211,11 +211,15 @@ fn download(piece: &Piece, to: &Path, progress: impl Fn(u64)) -> Result<(), Stri
     Ok(())
 }
 
-fn sha256(data: &[u8]) -> String {
+/// All zeros if Windows could not do it, which matches nothing.
+pub fn hash(data: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     let bad = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, std::ptr::null(), 0, data.as_ptr(), data.len() as u32, out.as_mut_ptr(), 32) };
-    if bad != 0 { return String::new(); }
-    out.iter().map(|b| format!("{b:02x}")).collect()
+    if bad != 0 { [0; 32] } else { out }
+}
+
+pub fn sha256(data: &[u8]) -> String {
+    hash(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[cfg(test)]

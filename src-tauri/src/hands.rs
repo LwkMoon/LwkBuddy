@@ -33,7 +33,7 @@ use windows_sys::Win32::{
 
 // ---- His own small files -----------------------------------------------------
 
-const STORES: [&str; 6] = ["reminders", "pockets", "days", "life", "diary", "songs"];
+const STORES: [&str; 7] = ["reminders", "pockets", "days", "life", "diary", "songs", "study"];
 
 fn store(name: &str) -> Option<PathBuf> {
     STORES.contains(&name).then(|| folder().map(|f| f.join(format!("{name}.json"))))?

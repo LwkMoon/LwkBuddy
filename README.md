@@ -7,7 +7,7 @@
 **A tiny lowkey companion that lives on your Windows desktop.**
 
 He walks on the taskbar, sits on your windows, peeks from behind them, naps when you leave,
-and pretends not to care. Talk to him by voice or text. He thinks with your own Claude Code.
+and pretends not to care. Talk to him by voice or text. He thinks with a free brain, or with your own Claude Code.
 
 <img src="docs/chat.png" width="380" alt="Chatting with him"> <img src="docs/menu.png" width="380" alt="His menu">
 
@@ -16,8 +16,9 @@ and pretends not to care. Talk to him by voice or text. He thinks with your own 
 ## Get him
 
 1. Download `LwkBuddy-Setup.exe` from the [latest release](https://github.com/LwkMoon/LwkBuddy/releases/latest) and open it. No admin rights needed.
-2. To chat, you need [Claude Code](https://claude.com/claude-code) on the same PC, signed in with your own account. Without it he still
-   walks around, plays, keeps reminders, finds files and handles your music.
+2. To chat, he needs a brain. Right click him, pick **Get him a brain**, then **Get a free brain** and sign in to a free
+   [OpenRouter](https://openrouter.ai) account (18+). Or use [Claude Code](https://claude.com/claude-code) if you have a paid Claude plan. Without a brain he
+   still walks around, plays, keeps reminders, finds files and handles your music.
 3. Right click him, open **Habits and settings**, and pick **Sharper ears** if you want to talk out loud.
 
 Windows 10 or 11, 64-bit. The file is not signed, so Windows may warn about an unknown publisher the first time. You can also [build him yourself](#build-and-test).
@@ -47,11 +48,23 @@ While driving: arrow keys or WASD to move, up to jump, down to hop off a window,
 
 ## His brain
 
-He thinks with the Claude Code already installed on this PC, under your own sign in, so chatting
-draws on your plan. He wakes it when you open the chat box, so answers come quickly, and lets it go after ten quiet minutes.
-API keys are ignored on purpose.
+You pick one of two, and can switch any time: right click him, **Habits and settings**, **His brain**.
 
-How much of your PC he may use is up to you. Right click him, **Habits and settings**, **PC**:
+| | Free brain | Your Claude Code |
+|---|---|---|
+| Needs | A free OpenRouter account, 18 or older | A paid Claude plan and Claude Code on this PC |
+| Messages | About 50 a day, counted by OpenRouter | Draws on your plan |
+| Chatting, reading files you feed him, quizzes, dreams | Yes | Yes |
+| Research trips, using your PC for you | No | Yes |
+
+**Free brain:** he opens openrouter.ai in your browser, you sign in there, and he gets a key of his own. There is nothing to copy. The key is kept in
+the Windows Credential Manager, and you can sign him out in the same menu or delete it on OpenRouter's site. He only ever picks free models. He asks for ones
+that don't learn from your chats, and uses the others when those are busy or too slow, so don't tell him secrets.
+
+**Claude Code:** he uses the one already installed, under your own sign in. He wakes it when you open the chat box, so answers come quickly, and
+lets it go after ten quiet minutes. Claude API keys on the PC are ignored on purpose.
+
+With Claude Code, how much of your PC he may use is up to you. Right click him, **Habits and settings**, **PC**:
 
 | Setting | What he can do |
 |---|---|
@@ -63,7 +76,7 @@ How much of your PC he may use is up to you. Right click him, **Habits and setti
 His file tools always stay out of places that hold keys and passwords, such as `.env` files, `.ssh` and saved browser logins. With Full access that is a
 habit and not a wall, because commands can reach anything you can. Bigger jobs use more of your plan than chatting.
 
-He stops after 100 messages a day. Change `dailyLimit` in `settings.json` to move that.
+With Claude Code he stops after 100 messages a day. Change `dailyLimit` in `settings.json` to move that.
 
 Everything he keeps is plain text in `~/.lwkbuddy`, yours to read, edit or delete:
 `memory.md` is what he remembers about you, `chat.jsonl` is what you have said to each other.
@@ -84,6 +97,15 @@ hands it back to Claude Code's own prompt. Extra sessions get their own mini bud
 Switching it on adds his hooks to `~/.claude/settings.json` and leaves everything else in there alone.
 The previous file is kept next to it as `settings.json.lwkbuddy-backup`. Switching it off removes only
 his hooks. The events stay on this PC, behind a random key that changes every time he starts.
+
+## Study buddy
+
+Drop your notes on him, a PDF, a text file or a photo of the page, and say `quiz me`. Or say `quiz me on photosynthesis`. He writes up to ten questions,
+asks them in his menu, and tells you why an answer is right. What you get wrong comes back in the same round and again the next day. What you know comes
+back after 1, 3, 7, 16 and 35 days. Once a day he mentions what is waiting. Writing a quiz takes one message of the free brain, or counts as two
+with Claude Code. Answering costs nothing.
+
+He can be wrong, so check anything that matters against your notes.
 
 ## His hands
 
@@ -140,9 +162,13 @@ the talk key he only asks Windows whether that one key is down, and whether anot
 
 - The magnifying glass takes one picture and sends only the part you pick.
 - Focus time checks the front window's title against your distractions list, on this PC, without keeping it.
-- Dreams send the latest chats and what he remembers to your own Claude, the same as chatting does.
+- Chatting sends your message, the latest ones before it, what he remembers about you, and what you fed him to the brain you picked: your own Claude, or OpenRouter and the
+  company that runs the free model. Some of those may learn from it.
+- Dreams send the latest chats and what he remembers to that same brain. Quizzes send the notes you picked. The questions and your results stay in `~/.lwkbuddy`.
+- Updates: twice a day he reads one small file from his GitHub releases to see if there is a newer version. Nothing about you is sent. He installs it only when you say yes,
+  after checking the file. Switch the looking off in Habits.
 - The microphone is on only while you hold the talk key or him, or after you click the microphone in the chat box, until you stop talking.
-  The sound stays in memory, gets turned into words on this PC, and then it is gone. Only the words go to your Claude, and only if he can't handle the request himself.
+  The sound stays in memory, gets turned into words on this PC, and then it is gone. Only the words go to his brain, and only if he can't handle the request himself.
 - His access to your PC is off until you switch it on. What he reads then goes to your own Claude, the same as chatting does.
 - Songs: the title and artist, from the Windows media controls. Counts are kept in `~/.lwkbuddy/songs.json`. Switch it off in Habits.
 - The disk detective and the file search read names, sizes and dates, never what is inside.
@@ -159,7 +185,8 @@ sh build.sh
 node --test tests/*.test.js
 ```
 
-`sh build.sh setup` also makes `dist/LwkBuddy-Setup.exe`, one file that installs him for the current user. Nothing of yours is inside it.
+`sh build.sh setup` also makes `dist/LwkBuddy-Setup.exe`, one file that installs him for the current user, and `dist/update.json`, which tells the ones already out there
+about it. Nothing of yours is inside them.
 
 `tests/looks.html` shows every outfit and prop. `tests/playground.html` is a fake desktop for trying him in a normal browser. Serve the project
 folder with `python -m http.server` and open it from there.
@@ -168,5 +195,5 @@ folder with `python -m http.server` and open it from there.
 
 ## License
 
-[MIT](LICENSE). LwkBuddy is a fan project and is not made or endorsed by Anthropic. Sharper ears uses whisper.cpp and OpenAI's Whisper model, both MIT, downloaded
+[MIT](LICENSE). LwkBuddy is a fan project and is not made or endorsed by Anthropic or OpenRouter. Sharper ears uses whisper.cpp and OpenAI's Whisper model, both MIT, downloaded
 from their own pages.

@@ -12,6 +12,8 @@ import { createSoul } from './soul.js';
 import { mumble } from './voice.js';
 import { createMenu } from './menu.js';
 import { createSkills } from './skills.js';
+import { createStudy } from './study.js';
+import { createNews } from './news.js';
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -27,9 +29,9 @@ const form = document.querySelector('#chat');
 
 const buddy = new Buddy();
 const effects = new Effects();
-const settings = { outfit: 'moon', size: 'medium', stay: false, quiet: false, met: false, brain: 'sonnet', dailyLimit: 100, day: '', count: 0,
+const settings = { outfit: 'moon', size: 'medium', stay: false, quiet: false, met: false, mind: 'claude', brain: 'sonnet', dailyLimit: 100, day: '', count: 0,
   access: 'none', talkKey: 'rctrl', music: true, songs: true, mumble: false, city: null, diskTold: 0,
-  copies: false, morning: '', evening: '',
+  copies: false, updates: true, quizDay: '', morning: '', evening: '',
   distractions: ['youtube', 'netflix', 'tiktok', 'instagram', 'facebook', 'x', 'twitter', 'reddit', 'twitch', 'prime video', 'disney+', 'steam'] };
 
 let scale = 1, width = 0, height = 0, dpr = 0;
@@ -66,25 +68,28 @@ function placeBubble() {
   const m = buddy.monitor().full;
   // Slide sideways and down as needed so the words never run off the screen.
   const mid = buddy.x;
-  const nudge = (half) => {
+  const nudge = (half, over = false) => {
     let by = 0;
     if (mid - half * dpr < m.x) by = (m.x - mid) / dpr + half;
     else if (mid + half * dpr > m.x + m.w) by = (m.x + m.w - mid) / dpr - half;
     // Whatever happens, never past the side of his own window, which would slice the box off.
     const room = spread ? Infinity : Math.max(0, SIDE - half);
     // Words lean away from his menu.
-    if (menu.screen) by = -menu.side * Math.max(0, half - 58);
+    if (menu.screen && !over) by = -menu.side * Math.max(0, half - 58);
     return Math.max(-room, Math.min(room, by));
   };
   // The text box follows him even while he says nothing.
   const under = buddy.state === 'hang';
   if (talk.open) { form.style.marginLeft = `${nudge(131)}px`; form.style.setProperty('--drop', under ? '235px' : '19px'); }
   if (!speech.active && !sidekick.asking) return;
-  const half = box.offsetWidth / 2 + 6, shift = nudge(half);
-  const highest = (buddy.y - m.y) / dpr - box.offsetHeight - 4;
+  const half = box.offsetWidth / 2 + 6, highest = (buddy.y - m.y) / dpr - box.offsetHeight - 4;
+  let shift = nudge(half), low = top * scale + 6;
+  // At the edge of the screen there is no room to lean, so the words go on top of his menu.
+  const off = mid + (shift - half) * dpr < m.x || mid + (shift + half) * dpr > m.x + m.w, above = menu.screen ? feet.y - menu.top + 10 : 0;
+  if (menu.screen && !under && off && above <= highest) { shift = nudge(half, true); low = Math.max(low, above); }
   box.classList.toggle('under', under);
   box.style.top = under ? 'calc(var(--fy) + 10px)' : '';
-  box.style.bottom = under ? 'auto' : `calc(100% - var(--fy) + ${Math.min(top * scale + 6, highest)}px)`;
+  box.style.bottom = under ? 'auto' : `calc(100% - var(--fy) + ${Math.min(low, highest)}px)`;
   box.style.marginLeft = `${shift}px`;
   box.style.setProperty('--tail', `${-Math.max(-half + 22, Math.min(half - 22, shift))}px`);
 }
@@ -187,12 +192,13 @@ const talk = createTalk({
     else buddy.act(name);
   },
   save: () => { lastMenu = ''; syncMenu(); },
-  news: () => sidekick.work.summary() + hands.summary() + soul.summary() + skills.summary(),
+  news: () => sidekick.work.summary() + hands.summary() + soul.summary() + skills.summary() + study.summary(),
   secret: (text) => soul.secret(text),
-  local: (text) => soul.local(text) ?? hands.local(text) ?? skills.local(text),
+  local: (text) => soul.local(text) ?? study.local(text) ?? hands.local(text) ?? skills.local(text),
   told: () => soul.chatted(),
   asking: () => sidekick.asking,
-  tagged: (reply) => { hands.tagged(reply); skills.tagged(reply); },
+  tagged: (reply) => { hands.tagged(reply); skills.tagged(reply); study.tagged(reply); },
+  offer: () => menu.open('mind'),
 });
 
 const sidekick = createSidekick({
@@ -221,12 +227,24 @@ const skills = createSkills({
   save: () => { lastMenu = ''; syncMenu(); },
 });
 
+const study = createStudy({
+  buddy, speech, talk, settings, effects,
+  menu: () => menu, soul: () => soul, hands: () => hands,
+  save: () => { lastMenu = ''; syncMenu(); },
+});
+
+const news = createNews({
+  buddy, speech, talk, settings,
+  menu: () => menu, hands: () => hands,
+  save: () => { lastMenu = ''; syncMenu(); },
+});
+
 let lastMenu = '';
 const menuState = () => ({
     asleep: buddy.state === 'sleep', home: buddy.state === 'home', stay: buddy.stay,
     drive: buddy.drive, quiet: buddy.quiet, outfit: settings.outfit, size: settings.size,
-    talking: talk.open, signedOut: talk.signedOut, brain: settings.brain, watching: sidekick.watching,
-    ...hands.menu(), ...soul.menu(), ...skills.menu(),
+    talking: talk.open, ...talk.menu(), brain: settings.brain, watching: sidekick.watching,
+    ...hands.menu(), ...soul.menu(), ...skills.menu(), ...study.menu(), ...news.menu(),
 });
 
 function syncMenu() {
@@ -245,7 +263,7 @@ function syncMenu() {
 /** Something picked from a menu or a hotkey. */
 function choose(payload) {
   const at = payload.indexOf(':'), kind = at < 0 ? payload : payload.slice(0, at), value = payload.slice(at + 1);
-  if (hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value)) return;
+  if (hands.chose(kind, value) || soul.chose(kind, value) || skills.chose(kind, value) || study.chose(kind) || news.chose(kind)) return;
   if (kind === 'outfit') {
     wear(value);
     react({ type: 'say', key: value, force: true });
@@ -253,7 +271,11 @@ function choose(payload) {
     settings.size = value;
     effects.add('poof');
     fit();
-  } else if (kind === 'brain') settings.brain = value;
+  } else if (kind === 'brain') { settings.brain = value; if (talk.free) talk.use('claude'); }
+  else if (kind === 'free' || payload === 'mind:free') talk.pickFree();
+  else if (kind === 'claude' || payload === 'mind:claude') talk.pickClaude();
+  else if (kind === 'unfree') talk.dropFree();
+  else if (kind === 'offer') talk.offer();
   else if (kind === 'talk') talk.toggle();
   else if (kind === 'signin') talk.signIn();
   else if (kind === 'watch') sidekick.toggle();
@@ -266,7 +288,7 @@ function choose(payload) {
 }
 listen('menu', ({ payload }) => { menu.close(true); choose(payload); });
 
-const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, opened: () => skills.opened() } });
+const menu = createMenu({ buddy, state: menuState, choose, relayout: fit, about: () => soul.about(), feet: () => feet, extras: { ...skills.pages, ...study.pages, ...news.pages, opened: () => { skills.opened(); talk.recount().then(() => menu.refresh()); } } });
 
 // ---- Input ----------------------------------------------------------------
 
@@ -349,6 +371,8 @@ async function watchDesktop() {
     hands.tick();
     soul.tick().catch(console.error);
     skills.tick().catch(console.error);
+    study.tick();
+    news.tick();
     syncMenu();
     await sleep(buddy.calm === 2 ? 800 : 300);
   }
@@ -412,6 +436,14 @@ async function start() {
   hands.start();
   soul.start();
   skills.start();
+  study.start();
+  news.start();
+  talk.wakeUp().then(() => setTimeout(() => {
+    // Only once. After that it waits in his menu.
+    if (!talk.signedOut || settings.askedBrain) return;
+    settings.askedBrain = true;
+    hands.show({ pose: { lid: 0.02, mouth: 'wobble', tilt: -0.08 }, text: `${line('noBrainYet')}\n(poke me to see how)`, done: () => talk.offer() });
+  }, 40_000));
   watchDesktop();
   setTimeout(() => {
     if (!buddy.quiet && !talk.open && !speech.active) speech.say(line(settings.met ? greeting(sense.hour) : 'first'));

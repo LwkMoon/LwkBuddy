@@ -38,10 +38,16 @@ const api={
 };
 window.code=63;window.weather=async(u)=>({ok:true,json:async()=>/geocoding/.test(u)?{results:[{name:'Oslo',latitude:59.9,longitude:10.7}]}:{current:{time:'2026-12-23T13:00',temperature_2m:window.temp??5,weather_code:window.code,is_day:1},hourly:{time:[],precipitation_probability:[]},daily:{temperature_2m_max:[9],temperature_2m_min:[1]}}});
 window.kept=[];window.signedIn=new URLSearchParams(location.search).get('out')===null;
+// ?none is a PC without Claude Code, ?out is one where it is signed out. signIn is how the free sign in ends.
+window.claudeHere=new URLSearchParams(location.search).get('none')===null;window.freeKey=false;window.signIn='ok';
+const nap=(ms)=>new Promise(r=>setTimeout(r,ms));
 const REPLIES=['[mood smug] oh so now you want to talk. fine. i was only sitting here for three hours.[remember they finally said hi]','[mood love] ok that one got me. do not tell the taskbar. [do hearts]','[mood proud] honest answer? ship the small version first. you always start with the giant plan, then the giant plan eats your weekend. pick the one bit you would show a friend, make that feel good, and let the rest wait. i will sit on your editor and stare at you until it is done. lovingly. well. neutrally.'];
 let turn=0,runId=0,timer=null;
 Object.assign(api,{
- mind_status:()=>signedIn?'ready':'signed-out', mind_sign_in:()=>{setTimeout(()=>signedIn=true,3000)},
+ mind_status:(a)=>a.model==='free'?(freeKey?'ready':'missing'):!claudeHere?'missing':signedIn?'ready':'signed-out', mind_brains:()=>({claude:claudeHere,free:freeKey}),
+ free_sign_in:async()=>{await nap(window.slow??1500);if(signIn!=='ok')throw signIn;freeKey=true}, free_forget:()=>{freeKey=false}, free_left:()=>({left:42,of:50}),
+ study_make:async(a)=>{window.studied=a;await nap(window.slow??1500);if(window.noQuiz)throw 'free:busy';return JSON.stringify({title:'plant cells',questions:[['What does the cell wall do?','Keeps the shape of the cell',['Makes sugar','Stores the DNA','Lets the cell move']],['Where does photosynthesis happen?','In the chloroplasts',['In the nucleus','In the vacuole','In the cell wall']],['What does a plant take in for photosynthesis?','CO2 and water',['Oxygen and sugar','Only sunlight','Nitrogen and salt']]].map(([q,right,wrong])=>({q,right,wrong,why:'It is in the second part of your notes.'}))})},
+ version:()=>window.mine??'0.3.0', news_look:()=>window.newer??null, news_get:async()=>{for(let i=0;i<=100;i+=10){emit('news',i);await nap(120)}if(window.noNews)throw 'download failed'}, mind_sign_in:()=>{setTimeout(()=>signedIn=true,3000)},
  mind_keep:(a)=>{kept.push(a)}, mind_stop:()=>clearInterval(timer), mind_reset:()=>clearInterval(timer), mind_wake:()=>null,
  mind_send:(a)=>{window.lastSent=a;if(window.stuck)return ++runId;const run=++runId,t=REPLIES[turn++%REPLIES.length];let i=0;setTimeout(()=>{timer=setInterval(()=>{if(i<t.length){emit('mind',{run,kind:'delta',text:t.slice(i,i+=6)})}else{clearInterval(timer);emit('mind',{run,kind:'done',text:t})}},40)},1200);return run},
 });

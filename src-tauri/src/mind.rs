@@ -1,4 +1,4 @@
-//! His brain: the Claude Code already on this PC, signed in by its owner.
+//! His brain: the Claude Code already on this PC, signed in by its owner, or the free one in free.rs.
 //! It runs only while you are chatting. How much of this PC it may see or change is up to you:
 //! nothing at all until you say so in his settings.
 
@@ -14,6 +14,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::free::{self, Free};
 
 pub const NO_WINDOW: u32 = 0x0800_0000;
 const NEW_CONSOLE: u32 = 0x0000_0010;
@@ -135,6 +137,16 @@ struct Thought {
     text: String,
 }
 
+/// Passes on a piece of an answer.
+pub fn tell(app: &AppHandle, run: u64, kind: &'static str, text: &str) {
+    let _ = app.emit("mind", Thought { run, kind, text: text.into() });
+}
+
+/// The free brain goes by this name wherever a model is asked for.
+fn is_free(model: &str) -> bool {
+    model == "free"
+}
+
 pub fn folder() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".lwkbuddy"))
 }
@@ -243,6 +255,55 @@ fn prompt(access: Access, places: &str) -> String {
         p += &format!("\n# Your last few conversations\n{chat}");
     }
     p
+}
+
+/// Everything he knows, for a brain that gets no access to this PC.
+pub fn plain_prompt() -> String {
+    prompt(Access::None, "")
+}
+
+/// One quiet thought with no tools and no conversation around it.
+pub fn think(name: &str, system: &str, text: &str, extras: Vec<Value>, model: &str, clever: bool, most: Duration) -> Result<String, String> {
+    if is_free(model) {
+        return free::think(system, text, &extras, clever, most.as_secs());
+    }
+    let exe = find_claude().ok_or("missing")?;
+    let room = folder().ok_or("missing")?.join("mind");
+    fs::create_dir_all(&room).map_err(|e| e.to_string())?;
+    let file = room.join(name);
+    fs::write(&file, system).map_err(|e| e.to_string())?;
+    let mut child = command(&exe)
+        .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--safe-mode", "--strict-mcp-config"])
+        .args(["--tools", "", "--effort", "low", "--model", &known(model.into()), "--system-prompt-file"])
+        .arg(&file)
+        .current_dir(&room)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let (mut pipe, stdout) = (child.stdin.take().ok_or("no stdin")?, child.stdout.take().ok_or("no stdout")?);
+    let letter = crate::hands::message(text, extras);
+    std::thread::spawn(move || { let _ = pipe.write_all(letter.as_bytes()); });
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let last = BufReader::new(stdout).lines().map_while(Result::ok).filter_map(|l| serde_json::from_str::<Value>(&l).ok()).find(|v| v["type"] == "result");
+        let _ = done.send(last);
+    });
+    let answer = wait.recv_timeout(most);
+    // He leaves by himself when he is done. Cutting him off could spoil your sign-in.
+    for _ in 0..100 {
+        if !matches!(child.try_wait(), Ok(None)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let v = answer.map_err(|_| "timed out")?.ok_or("stopped")?;
+    let said = v["result"].as_str().unwrap_or("").to_string();
+    if v["is_error"].as_bool().unwrap_or(false) { Err(said) } else { Ok(said) }
 }
 
 fn start(app: &AppHandle, mind: &Mind, inner: &mut Inner, model: &str, access: Access) -> Result<(), String> {
@@ -446,7 +507,10 @@ impl Mind {
 
 /// Sends a message, with any pictures or files you showed him, and returns which run will answer it.
 #[tauri::command(async)]
-pub fn mind_send(app: AppHandle, mind: State<Mind>, text: String, extras: Vec<Value>, model: String, access: String) -> Result<u64, String> {
+pub fn mind_send(app: AppHandle, mind: State<Mind>, free: State<Free>, text: String, extras: Vec<Value>, model: String, access: String) -> Result<u64, String> {
+    if is_free(&model) {
+        return free.send(&app, &text, extras);
+    }
     let (model, access) = (known(model), Access::from(&access));
     let mind = mind.inner().clone();
     // If you just interrupted him, give him a moment to notice.
@@ -482,7 +546,8 @@ pub fn mind_send(app: AppHandle, mind: State<Mind>, text: String, extras: Vec<Va
 
 /// Interrupts him mid-sentence.
 #[tauri::command(async)]
-pub fn mind_stop(mind: State<Mind>) {
+pub fn mind_stop(mind: State<Mind>, free: State<Free>) {
+    free.hush();
     let mut inner = mind.0.lock().unwrap();
     let busy = inner.busy;
     if let Some(r) = inner.running.as_mut().filter(|r| busy && !r.hushed) {
@@ -494,13 +559,18 @@ pub fn mind_stop(mind: State<Mind>) {
 
 /// He got stuck, or you just signed in: the next message starts fresh.
 #[tauri::command(async)]
-pub fn mind_reset(mind: State<Mind>) {
+pub fn mind_reset(mind: State<Mind>, free: State<Free>) {
+    free.reset();
     stop(&mut mind.0.lock().unwrap());
 }
 
 /// Gets him ready while you are still typing. Waking up is the slow part, and it uses none of your plan.
 #[tauri::command(async)]
 pub fn mind_wake(app: AppHandle, mind: State<Mind>, model: String, access: String) -> Result<(), String> {
+    if is_free(&model) {
+        free::warm_up();
+        return Ok(());
+    }
     let mind = mind.inner().clone();
     let mut inner = mind.0.lock().unwrap();
     inner.used = Some(Instant::now());
@@ -536,7 +606,10 @@ fn signed_in(exe: &Path) -> Option<bool> {
 /// "ready", "signed-out", "missing", or "unsure" when this PC is too busy to tell.
 /// He only asks you to sign in when Claude Code clearly said twice that you are not.
 #[tauri::command(async)]
-pub fn mind_status() -> &'static str {
+pub fn mind_status(model: String) -> &'static str {
+    if is_free(&model) {
+        return if free::has_key() { "ready" } else { "missing" };
+    }
     let Some(exe) = find_claude() else { return "missing" };
     for again in [true, false] {
         match signed_in(&exe) {
@@ -547,6 +620,18 @@ pub fn mind_status() -> &'static str {
         }
     }
     "signed-out"
+}
+
+#[derive(Serialize)]
+pub struct Brains {
+    claude: bool,
+    free: bool,
+}
+
+/// Which brains there are on this PC, without waking either of them.
+#[tauri::command(async)]
+pub fn mind_brains() -> Brains {
+    Brains { claude: find_claude().is_some(), free: free::has_key() }
 }
 
 /// Opens Claude Code's own sign-in, in its own window. He never sees any of it.

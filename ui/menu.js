@@ -23,6 +23,8 @@ const PATHS = {
   gear: 'M10 12.7a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4zM10 2.5v2.3M10 15.2v2.3M2.5 10h2.3M15.2 10h2.3M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6',
   disk: 'M3 11.5 5 4.5h10l2 7v4H3zM3 11.5h14M14 13.7h.01',
   bye: 'M8 3.5H4.5v13H8M12.5 6.5 16 10l-3.5 3.5M16 10H8',
+  cap: 'M10 4 2 8l8 4 8-4zM5.5 10v3.700c2.600 1.900 6.400 1.900 9 0V10M18 8v4.500',
+  spark: 'M10 3l1.700 4.800L16.500 9.500l-4.800 1.700L10 16l-1.700-4.800L3.500 9.500l4.800-1.700z',
   back: 'M12 4.5 6.5 10 12 15.5',
   next: 'M4 4.5 11.5 10 4 15.5zM15 4.5v11',
   prev: 'M16 4.5 8.5 10l7.5 5.5zM5 4.5v11',
@@ -90,6 +92,11 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       if (held >= 0) panel.querySelectorAll('button, input')[held]?.focus({ preventScroll: true });
     },
 
+    /** Its upper edge, inside his window. */
+    get top() { return panel.offsetTop; },
+    /** Moves the keyboard to the first thing like this. */
+    focus(what) { panel.querySelector(what)?.focus({ preventScroll: true }); },
+
     place,
     page: null, data: null,
     /** Which side of him it is on: 1 is right. */
@@ -125,7 +132,8 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
   const count = (list) => (list.length ? String(list.length) : '');
   const PAGES = {
     main: (s, _, tools) => ['', [
-      s.signedOut && group(row('talk', 'Sign in to wake up his brain', act('signin'))),
+      s.signedOut && group(row('spark', 'Get him a brain', turn('mind'), { side: s.joining ? 'waiting...' : 'free', more: true })),
+      s.news && group(row('card', `There is a newer him: ${s.news}`, turn('news'), { more: true })),
       el('div', { className: 'tiles' },
         tile('talk', s.talking ? 'Stop' : 'Talk', act('talk'), 'Tap your talk key twice, or hold it and speak'),
         tile('look', 'Show him', act('look'), 'Ctrl+Alt+G'),
@@ -138,6 +146,7 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       extras.player?.(tools),
       group(
         row('focus', 'Focus time', turn('focus'), { side: s.focus && `until ${s.focus}`, more: true }),
+        row('cap', 'Study buddy', turn('study'), { side: s.studying, more: true }),
         row('bell', 'Reminders', turn('reminders'), { side: count(s.reminders), more: true }),
         row('pocket', 'Pockets', turn('pockets'), { side: count(s.pockets), more: true }),
         row('card', 'Postcards', turn('postcards'), { side: count(s.postcards), more: true })),
@@ -174,10 +183,21 @@ export function createMenu({ buddy, state, choose, relayout, about, extras, feet
       note(s.key === 'off' ? 'Pick a key to talk to him with.' : `Hold ${{ rctrl: 'the right Ctrl key', f8: 'F8', f9: 'F9' }[s.key]} and speak, or tap it twice to type.`),
       group(row('mic', 'Sharper ears', act('sharp', true), { side: s.sharp || 'get, 70 MB' })),
       choice('Size', 'size', s.size, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
-      choice('Brain', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
-      choice('PC', 'access', s.access, [['none', 'Off'], ['look', 'Look'], ['ask', 'Ask'], ['full', 'Full']]),
-      note({ none: 'He only sees what you hand him.', look: 'He can find and read your files, and change nothing.', ask: 'He can do anything here, and asks you before he changes something.', full: 'He can read, change and run anything you could, without asking.' }[s.access]),
-      note(s.sky), group(row('book', 'Open his memory', act('memory')))]],
+      group(row('spark', 'His brain', turn('mind'), { side: s.free ? 'free' : 'Claude Code', more: true })),
+      s.free ? note(s.left) : choice('Mode', 'brain', s.brain, [['haiku', 'Quick'], ['sonnet', 'Smart'], ['opus', 'Deep']]),
+      s.free ? note('Using your PC for you takes Claude Code. With the free brain he only sees what you hand him.') : choice('PC', 'access', s.access, [['none', 'Off'], ['look', 'Look'], ['ask', 'Ask'], ['full', 'Full']]),
+      s.free ? null : note({ none: 'He only sees what you hand him.', look: 'He can find and read your files, and change nothing.', ask: 'He can do anything here, and asks you before he changes something.', full: 'He can read, change and run anything you could, without asking.' }[s.access]),
+      note(s.sky), group(row('book', 'Open his memory', act('memory'))),
+      group(row('', 'Tell me about new versions', act('updates', true), { on: s.updates }), row('card', `Version ${s.version}`, act('version'), { side: 'look now' }))]],
+    mind: (s) => ['His brain', [
+      note('He needs one to chat. Reminders, music, files, games and everything else work without.'),
+      s.freeKey ? group(row('spark', 'Free brain', act('free'), { side: s.free ? 'in use' : 'use it' }))
+        : el('button', { className: 'next', textContent: s.joining ? 'Waiting for your browser. Open it again?' : 'Get a free brain', onclick: act('free') }),
+      note(s.free && s.left ? s.left : 'Opens openrouter.ai in your browser. A free account there is enough, for about 50 messages a day.'),
+      note('You have to be 18 or older. He asks for models that don\'t learn from your chats, but sometimes only others are free, so don\'t tell him secrets.'),
+      group(row('talk', 'My Claude Code', act('claude'), { side: !s.claude ? 'not found' : s.free ? 'use it' : s.signedOut ? 'sign in' : 'in use' })),
+      note(s.claude ? 'The smartest one. Only this one can go on research trips and use your PC for you. It uses your own Claude plan.' : 'The smartest one, but it needs a paid Claude plan and Claude Code on this PC.'),
+      s.freeKey && group(row('bye', 'Sign out of the free brain', act('unfree')))]],
     outfits: (s) => ['Outfits', [el('div', { className: 'wardrobe' }, ...s.outfits.map(([id, label, earned]) => {
       const c = el('canvas', { width: 144, height: 144 }), g = c.getContext('2d');
       g.translate(72, 138); g.scale(0.84, 0.84);

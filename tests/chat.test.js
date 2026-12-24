@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 
 test('tags become a face, an action and memories, and never show', () => {
   const r = read('[mood smug] fine. going.[do home]\n[remember they are called sam]');
-  assert.deepEqual(r, { text: 'fine. going.', mood: 'smug', action: 'home', facts: ['they are called sam'], reminders: [], trip: null, focus: 0, pc: null, show: null });
+  assert.deepEqual(r, { text: 'fine. going.', mood: 'smug', action: 'home', facts: ['they are called sam'], reminders: [], trip: null, focus: 0, pc: null, show: null, quiz: null });
   const h = read('[mood proud] on it.[remind 20m | tea][trip best mic under 50][focus 25]');
   assert.deepEqual([h.text, h.reminders, h.trip, h.focus], ['on it.', ['20m | tea'], 'best mic under 50', 25]);
 });
