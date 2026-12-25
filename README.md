@@ -16,7 +16,8 @@ and pretends not to care. Talk to him by voice or text. He thinks with a free br
 ## Get him
 
 1. Download `LwkBuddy-Setup.exe` from the [latest release](https://github.com/LwkMoon/LwkBuddy/releases/latest) and open it. No admin rights needed.
-2. He walks in, says hi and shows you around. It takes a minute, and clicking him skips ahead.
+2. He walks in, says hi and shows you around. It takes a minute, and clicking him skips ahead. The icon he puts on your desktop starts him again after you
+   quit, or calls him over when he is already there.
 3. To chat, he needs a brain. He offers one at the end, or right click him, pick **Get him a brain**, then **Get a free brain** and sign in to a free
    [OpenRouter](https://openrouter.ai) account (18+). Or use [Claude Code](https://claude.com/claude-code) if you have a paid Claude plan. Without a brain he
    still walks around, plays, keeps reminders, finds files and handles your music.

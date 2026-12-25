@@ -11,8 +11,8 @@ use std::{
 use windows::{
     core::{Interface, HSTRING},
     Win32::{
-        System::Com::{CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_ALL, COINIT_APARTMENTTHREADED},
-        UI::{Shell::{IShellLinkW, ShellLink}, WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MESSAGEBOX_STYLE, MB_TOPMOST, MB_YESNO}},
+        System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile, CLSCTX_ALL, COINIT_APARTMENTTHREADED},
+        UI::{Shell::{FOLDERID_Desktop, IShellLinkW, SHGetKnownFolderPath, ShellLink, KF_FLAG_DEFAULT}, WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MESSAGEBOX_STYLE, MB_TOPMOST, MB_YESNO}},
     },
 };
 
@@ -21,6 +21,8 @@ const UNINSTALL: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall
 struct Places {
     exe: PathBuf,
     shortcut: PathBuf,
+    /// His icon on the desktop.
+    icon: Option<PathBuf>,
     key: String,
 }
 
@@ -30,8 +32,19 @@ fn places() -> Option<Places> {
     Some(Places {
         exe: local.join("Programs\\LwkBuddy\\lwkbuddy.exe"),
         shortcut: menu.join("Microsoft\\Windows\\Start Menu\\Programs\\LwkBuddy.lnk"),
+        icon: desktop().map(|d| d.join("LwkBuddy.lnk")),
         key: UNINSTALL.into(),
     })
+}
+
+/// Where the desktop really is. OneDrive likes to move it.
+fn desktop() -> Option<PathBuf> {
+    unsafe {
+        let p = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None).ok()?;
+        let path = PathBuf::from(p.to_hstring().to_os_string());
+        CoTaskMemFree(Some(p.0 as _));
+        Some(path)
+    }
 }
 
 fn tell(text: &str, style: MESSAGEBOX_STYLE) -> bool {
@@ -66,14 +79,15 @@ pub fn moving(args: &[String]) -> bool {
         tell("Lwk needs Microsoft Edge WebView2, which is missing on this PC. Search for \"WebView2 Runtime\" on microsoft.com, install it, then open this again.", MB_ICONERROR);
         return true;
     }
-    if !quiet && !tell("Hi. I'm Lwk. Can I live on your screen?\n\nI only need a small folder in your own account. I can think with a free brain or with your own Claude Code, whichever you pick. You can remove me any time in Windows Settings, under Apps.", MB_YESNO | MB_ICONINFORMATION) {
+    if !quiet && !tell("Hi. I'm Lwk. Can I live on your screen?\n\nI only need a small folder in your own account and an icon on your desktop, so you can call me back. I can think with a free brain or with your own Claude Code, whichever you pick. You can remove me any time in Windows Settings, under Apps.", MB_YESNO | MB_ICONINFORMATION) {
         return true;
     }
     let done = places().ok_or("no home folder".to_string()).and_then(|p| {
         let me = std::env::current_exe().map_err(|e| e.to_string())?;
+        let update = over.is_some();
         let exe = over.filter(|o| replaceable(o)).unwrap_or(p.exe.clone());
         stop_running(&exe);
-        let moved = if exe == p.exe { move_in(&me, &p) } else { swap(&me, &exe).map(|_| ()) };
+        let moved = if exe == p.exe { move_in(&me, &p, !update) } else { swap(&me, &exe).map(|_| ()) };
         // Whatever happened, he comes back: as the new one, or as he was.
         let back = Command::new(&exe).current_dir(exe.parent().unwrap()).spawn().map(|_| ()).map_err(|e| e.to_string());
         moved.and(back)
@@ -103,9 +117,9 @@ fn replaceable(exe: &Path) -> bool {
 fn swap(from: &Path, exe: &Path) -> Result<u64, String> {
     let new = exe.with_extension("new");
     let size = fs::copy(from, &new).map_err(|e| e.to_string())?;
-    // The old one may need a moment to close.
+    // The old one may need a moment to close, and on a busy PC up to a minute.
     let mut done = fs::rename(&new, exe);
-    for _ in 0..20 {
+    for _ in 0..150 {
         if done.is_ok() {
             return Ok(size);
         }
@@ -116,11 +130,15 @@ fn swap(from: &Path, exe: &Path) -> Result<u64, String> {
     done.map(|_| size).map_err(|e| e.to_string())
 }
 
-fn move_in(from: &Path, p: &Places) -> Result<(), String> {
+/// The icon is only for moving in. An update must not bring back one that they threw away.
+fn move_in(from: &Path, p: &Places, icon: bool) -> Result<(), String> {
     let room = p.exe.parent().ok_or("no folder")?;
     fs::create_dir_all(room).map_err(|e| e.to_string())?;
     let size = swap(from, &p.exe)?;
     shortcut(&p.exe, &p.shortcut).map_err(|e| e.to_string())?;
+    if let Some(link) = p.icon.as_ref().filter(|_| icon) {
+        let _ = shortcut(&p.exe, link); // he can live without it
+    }
     let exe = p.exe.display();
     let words = [
         ("DisplayName", "LwkBuddy".to_string()), ("DisplayVersion", env!("CARGO_PKG_VERSION").into()), ("Publisher", "LwkMoon".into()),
@@ -138,6 +156,9 @@ fn move_in(from: &Path, p: &Places) -> Result<(), String> {
 
 fn move_out(p: &Places) {
     let _ = fs::remove_file(&p.shortcut);
+    if let Some(link) = &p.icon {
+        let _ = fs::remove_file(link);
+    }
     soul::forget_key(&p.key);
 }
 
@@ -161,8 +182,17 @@ mod tests {
         let r = std::env::temp_dir().join(format!("lwk-test-home-{}", std::process::id()));
         fs::create_dir_all(&r).unwrap();
         fs::write(r.join("Setup.exe"), "new him").unwrap();
-        let p = Places { exe: r.join("Programs\\LwkBuddy\\lwkbuddy.exe"), shortcut: r.join("LwkBuddy.lnk"), key: "Software\\LwkBuddyMoveTest".into() };
-        for _ in 0..2 { move_in(&r.join("Setup.exe"), &p).unwrap(); } // updating over himself is fine
+        let p = Places { exe: r.join("Programs\\LwkBuddy\\lwkbuddy.exe"), shortcut: r.join("LwkBuddy.lnk"), icon: Some(r.join("Icon.lnk")), key: "Software\\LwkBuddyMoveTest".into() };
+        let icon = p.icon.clone().unwrap();
+        move_in(&r.join("Setup.exe"), &p, true).unwrap();
+        assert!(icon.exists());
+        // Updating over himself is fine, and leaves a deleted icon deleted.
+        fs::remove_file(&icon).unwrap();
+        move_in(&r.join("Setup.exe"), &p, false).unwrap();
+        assert!(!icon.exists());
+        // Setting him up again by hand brings it back.
+        move_in(&r.join("Setup.exe"), &p, true).unwrap();
+        assert!(icon.exists() && desktop().is_some_and(|d| d.is_dir()));
         assert_eq!(fs::read_to_string(&p.exe).unwrap(), "new him");
         assert!(p.shortcut.exists());
         assert_eq!(soul::read_value(&p.key, "UninstallString").unwrap(), format!("\"{}\" uninstall", p.exe.display()));
@@ -171,8 +201,15 @@ mod tests {
         assert!(swap(&r.join("gone.exe"), &p.exe).is_err());
         assert_eq!(fs::read_to_string(&p.exe).unwrap(), "new him");
         assert_eq!(fs::read_dir(p.exe.parent().unwrap()).unwrap().count(), 1, "nothing left beside him");
+        // One that is slow to close, longer than the 8 seconds this once waited, still gets replaced.
+        fs::write(r.join("Newer.exe"), "newer him").unwrap();
+        let open = std::os::windows::fs::OpenOptionsExt::share_mode(fs::OpenOptions::new().read(true), 1).open(&p.exe).unwrap();
+        let slow = std::thread::spawn(move || { std::thread::sleep(Duration::from_secs(10)); drop(open); });
+        swap(&r.join("Newer.exe"), &p.exe).unwrap();
+        slow.join().unwrap();
+        assert_eq!(fs::read_to_string(&p.exe).unwrap(), "newer him");
         move_out(&p);
-        assert!(!p.shortcut.exists() && soul::read_value(&p.key, "DisplayName").is_none());
+        assert!(!p.shortcut.exists() && !icon.exists() && soul::read_value(&p.key, "DisplayName").is_none());
         fs::remove_dir_all(r).unwrap();
     }
 }
